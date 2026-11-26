@@ -18,6 +18,7 @@ Writes the candidate next to the images that have been on the phone and never ov
 they can always be told apart.
 """
 import os
+import shutil
 import sys
 import struct
 import subprocess
@@ -98,7 +99,7 @@ def main():
     print(f"Total uncompressed blob: {len(blob)} bytes ({len(blob) / 1024 / 1024:.2f} MiB)")
 
     print("Compressing combined blob with LZ4 legacy frame (-l -12)...")
-    compressed = subprocess.check_output(['/usr/local/bin/lz4', '-l', '-12', '-c'], input=bytes(blob))
+    compressed = subprocess.check_output([os.environ.get('LZ4') or shutil.which('lz4') or 'lz4', '-l', '-12', '-c'], input=bytes(blob))
     print(f"Compressed kernel size: {len(compressed)} bytes ({len(compressed) / 1024 / 1024:.2f} MiB)")
 
     # Construct Android Boot Header v4
@@ -117,7 +118,8 @@ def main():
     # Pad to full partition size (64 MiB)
     img += b'\x00' * (BOOT_PARTITION_SIZE - len(img))
 
-    OUT_IMG.write_bytes(img)
+    with OUT_IMG.open("xb") as output:
+        output.write(img)
     print(f"Successfully generated {OUT_IMG}: {len(img)} bytes (64 MiB)!")
 
 if __name__ == '__main__':

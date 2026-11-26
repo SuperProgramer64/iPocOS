@@ -11,6 +11,7 @@ Archivo técnico del port experimental de **iOS 16.7.16** e **iOS 18.6.2** al **
 
 ## Código y documentación
 
+- [Asistente de dualboot y particionado](selector/DUALBOOT.md). Ejecuta `python3 ipocos.py` y arrastra tus imágenes cuando se pidan.
 - [Selector iPocOS](selector/BUILD.md) para iOS 16, Android y OrangeFox. Incluye código del cargador, temas, entrada táctil y herramientas de empaquetado.
 - [Parches de hardware XNU](sources.json) con las revisiones base y los SHA-256 de ambas ramas. Son parches parciales para revisión. La compilación completa requiere piezas del entorno original.
 - [Huella en iOS 16](ios16/fingerprint/README.md) con parches experimentales de iluminación y del sensor, el estado de la integración y el bloqueo pendiente.

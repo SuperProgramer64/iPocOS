@@ -1,5 +1,7 @@
 # iPocOS boot selector for POCO X6 Pro (duchamp)
 
+For the terminal installer, see the [dualboot guide](DUALBOOT.md).
+
 The reference installation boots iOS 16.7.16, Android and OrangeFox. It
 includes a touch/volume-key picker, light and dark themes and a sleep
 animation. The host scripts build or verify images locally. They do not flash.
