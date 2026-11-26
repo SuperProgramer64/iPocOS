@@ -1,0 +1,14 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+/artifacts/
+/backups/
+/build/
+/local-inputs/
+/local-stage/
+*.img
+*.ipsw
+*.apfs
+*.hfs
+*.pem
+*.key

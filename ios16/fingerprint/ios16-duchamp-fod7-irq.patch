@@ -1,0 +1,282 @@
+--- a/bsd/dev/hakios.mitee.c
++++ b/bsd/dev/hakios.mitee.c
+@@ -6,7 +6,7 @@
+  *   kern.hakios.mitee_probe = 2   test mapping the message page without touching its contents
+  *   kern.hakios.mitee_dst         discovered FF-A Secure Partition ID (0 until probed)
+  *   kern.hakios.fpc_probe   = 1   read-only dump of MT6368 VFP (SID 5 0x1c4d/0x1da0/0x1da1), PERI SPI1 gate, GPIO8/134, SPI1
+- *   kern.hakios.fpc_probe   = 2   programs VFP = 3.3 V (vocal=0, vsel=0x0d), enables VFP + SPI1, pulses GPIO134, polls GPIO8
++ *   kern.hakios.fpc_probe   = 2   temporarily powers the sensor, pulses GPIO134 and samples GPIO8
+  *   kern.hakios.fpc_irq           current GPIO8 IRQ level (-1 if not mapped yet)
+  */
+ #include <arm/machine_routines.h>
+@@ -26,6 +26,7 @@
+ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+ extern vm_offset_t ml_io_map_unmappable(vm_offset_t phys_addr, vm_size_t size, unsigned int flags);
+ extern void IOSleep(unsigned int milliseconds);
++extern void delay(int microseconds);
+ extern void loader_log_line(const char *line);
+ extern uint32_t hakios_psci_cpu_phys_id(int cpu);
+ extern processor_t thread_bind(processor_t processor);
+@@ -56,11 +57,18 @@
+ #define PERI_PHYS                        0x11036000ULL
+ #define SPI1_PHYS                        0x11011000ULL
+ #define PERI_STA                         0x10u
+-#define PERI_CLR                         0x28u
+ #define SPI1_GATE                        (1u << 13)
+ #define SPI_CMD                          0x18u
+ 
+-#define PIN_FPC_SPI_FIRST                50u
++/* GPIO8's device-tree pin configuration lives in IOCFG_RM, outside GPIO direction registers. */
++#define FPC_IOCFG_PHYS                   0x11c00000ULL
++#define IOCFG_FPC_IES                    0x60u
++#define IOCFG_FPC_PD                     0x70u
++#define IOCFG_FPC_PU                     0x90u
++#define IOCFG_FPC_SMT                    0xe0u
++#define FPC_IRQ_INPUT                    (1u << 0)
++#define FPC_IRQ_SCHMITT                  (1u << 6)
++
+ #define PIN_FPC_RST                      134u
+ #define PIN_FPC_IRQ                      8u
+ 
+@@ -68,6 +76,7 @@
+ #define MT6368_VFP_EN                    0x1c4du
+ #define MT6368_VFP_VOCAL                 0x1da0u
+ #define MT6368_VFP_VOSEL                 0x1da1u
++#define MT6368_VFP_VOLT_MASK             0x0fu
+ #define MT6368_VFP_VOSEL_3V3             0x0du /* ldo_volt_table1[13] = 3300000 uV */
+ 
+ SYSCTL_DECL(_kern_hakios);
+@@ -77,7 +86,7 @@
+ 
+ static char mitee_info[512] = "not probed (write 1 to kern.hakios.mitee_probe)";
+ static char fpc_info[512] = "not probed (write 1 or 2 to kern.hakios.fpc_probe)";
+-static vm_offset_t gpio_base, peri_base, spi1_base, mitee_shm_va;
++static vm_offset_t gpio_base, peri_base, spi1_base, fpc_iocfg_base, mitee_shm_va;
+ 
+ static uint32_t mitee_ffa_ver, mitee_src_id, mitee_dst_id, mitee_shm_cache;
+ static uint32_t mitee_api_maj, mitee_api_min, mitee_os_maj, mitee_os_min, mitee_os_sha1, mitee_rpc_params;
+@@ -398,66 +407,141 @@
+ 	return (gpio_base && peri_base && spi1_base) ? 0 : ENXIO;
+ }
+ 
+-/* Programs MT6368 VFP = 3.3 V before enabling the LDO, muxes SPI1, and ungates SPI1. Caller holds mitee_lock. */
++/* Capture each field on entry and restore it without disturbing neighbouring pads. */
+ static void
+-fpc_power_on_3v3_locked(void)
++fpc_irq_pad_locked(uint32_t saved[4], bool restore)
+ {
+-	int vfp_en = hakios_mtk_spmi_read8(SID_MT6368, MT6368_VFP_EN);
++	static const uint32_t offsets[] = { IOCFG_FPC_IES, IOCFG_FPC_PD, IOCFG_FPC_PU, IOCFG_FPC_SMT };
++	static const uint32_t masks[] = { FPC_IRQ_INPUT, FPC_IRQ_INPUT, FPC_IRQ_INPUT, FPC_IRQ_SCHMITT };
++	static const uint32_t config[] = { FPC_IRQ_INPUT, 0, 0, FPC_IRQ_SCHMITT };
+ 
+-	(void)hakios_mtk_spmi_write8(SID_MT6368, MT6368_VFP_VOCAL, 0x00u);
+-	(void)hakios_mtk_spmi_write8(SID_MT6368, MT6368_VFP_VOSEL, MT6368_VFP_VOSEL_3V3);
+-	if (vfp_en >= 0) {
+-		(void)hakios_mtk_spmi_write8(SID_MT6368, MT6368_VFP_EN, (uint8_t)vfp_en | 1u);
+-	} else {
+-		(void)hakios_mtk_spmi_write8(SID_MT6368, MT6368_VFP_EN, 1u);
++	for (unsigned i = 0; i < 4; i++) {
++		uint32_t value = rd32(fpc_iocfg_base, offsets[i]);
++		if (!restore) {
++			saved[i] = value & masks[i];
++		}
++		wr32(fpc_iocfg_base, offsets[i], (value & ~masks[i]) | (restore ? saved[i] : config[i]));
+ 	}
+-	IOSleep(10);
+-	for (uint32_t pin = PIN_FPC_SPI_FIRST; pin < PIN_FPC_SPI_FIRST + 4u; pin++) {
+-		gpio_set_mode(pin, 1u);
+-	}
+-	wr32(peri_base, PERI_CLR, SPI1_GATE);
+-	gpio_set_mode(PIN_FPC_IRQ, 0u);
+-	gpio_set_input(PIN_FPC_IRQ);
+ }
+ 
+-/* Pulses GPIO134 LOW 5 ms -> HIGH and polls GPIO8 every 1 ms for poll_ms. Caller holds mitee_lock. */
++struct fpc_irq_samples {
++	uint32_t high, rising, final;
++};
++
++/* IRQ may pulse before the first millisecond after RESET_N deasserts. */
+ static void
+-fpc_reset_poll_locked(uint32_t poll_ms, uint32_t *irq_low_out, uint32_t *high_out,
+-    uint32_t *rising_out, uint32_t *final_out)
++fpc_sample_reset_irq_locked(uint32_t previous, struct fpc_irq_samples *samples)
+ {
+-	if (poll_ms > 500u) {
+-		poll_ms = 500u;
+-	}
+-	gpio_set_mode(PIN_FPC_IRQ, 0u);
+-	gpio_set_input(PIN_FPC_IRQ);
+-	gpio_set_mode(PIN_FPC_RST, 0u);
+-	gpio_set_output(PIN_FPC_RST, false);
+-	IOSleep(5);
+-	uint32_t irq_low = gpio_in_level(PIN_FPC_IRQ);
+-	gpio_set_output(PIN_FPC_RST, true);
++	const unsigned first_ms_samples = 20;
++	const unsigned later_samples = 59;
++	for (unsigned i = 0; i < first_ms_samples + later_samples; i++) {
++		uint32_t state = gpio_in_level(PIN_FPC_IRQ);
+ 
+-	uint32_t high_samples = 0, rising = 0, prev = irq_low, cur = irq_low;
+-	for (uint32_t t = 0; t < poll_ms; t++) {
+-		IOSleep(1);
+-		cur = gpio_in_level(PIN_FPC_IRQ);
+-		high_samples += cur;
+-		if (!prev && cur) {
+-			rising++;
++		samples->high += state;
++		samples->rising += !previous && state;
++		previous = state;
++		if (i < first_ms_samples) {
++			delay(50);
++		} else {
++			IOSleep(1);
+ 		}
+-		prev = cur;
+ 	}
+-	if (irq_low_out) {
+-		*irq_low_out = irq_low;
++	samples->final = gpio_in_level(PIN_FPC_IRQ);
++	samples->rising += !previous && samples->final;
++}
++
++static void
++fpc_restore_gpio_locked(uint32_t pin, uint32_t mode, bool output, bool level)
++{
++	uint32_t bank = (pin / 32u) * 0x10u;
++	if (output) {
++		gpio_set_output(pin, level);
++	} else {
++		gpio_set_input(pin);
++		wr32(gpio_base, 0x100u + bank + (level ? 4u : 8u), 1u << (pin % 32u));
+ 	}
+-	if (high_out) {
+-		*high_out = high_samples;
+-	}
+-	if (rising_out) {
+-		*rising_out = rising;
+-	}
+-	if (final_out) {
+-		*final_out = cur;
++	gpio_set_mode(pin, mode);
++}
++
++static int
++fpc_electrical_probe_locked(int vfp_en, int vsel, int vocal)
++{
++	if (vfp_en < 0 || vsel < 0 || vocal < 0) {
++		return EIO;
+ 	}
++	if (vfp_en & 1) {
++		return EBUSY; /* Another consumer already owns the enabled rail. */
++	}
++	if (!fpc_iocfg_base) {
++		fpc_iocfg_base = ml_io_map(FPC_IOCFG_PHYS, 0x1000);
++		if (!fpc_iocfg_base) {
++			return ENXIO;
++		}
++	}
++
++	uint32_t saved_pad[4];
++	uint32_t irq_mode = gpio_get_mode(PIN_FPC_IRQ), rst_mode = gpio_get_mode(PIN_FPC_RST);
++	uint32_t irq_mask = 1u << (PIN_FPC_IRQ % 32u), rst_mask = 1u << (PIN_FPC_RST % 32u);
++	uint32_t rst_bank = (PIN_FPC_RST / 32u) * 0x10u;
++	bool irq_dir = (rd32(gpio_base, 0) & irq_mask) != 0;
++	bool irq_val = (rd32(gpio_base, 0x100u) & irq_mask) != 0;
++	bool rst_dir = (rd32(gpio_base, rst_bank) & rst_mask) != 0;
++	bool rst_val = (rd32(gpio_base, 0x100u + rst_bank) & rst_mask) != 0;
++	uint32_t low = 0, pad_ies, pad_smt;
++	struct fpc_irq_samples irq = {0};
++	int error = 0, powered = -1, selector = -1;
++
++	gpio_set_input(PIN_FPC_IRQ);
++	gpio_set_mode(PIN_FPC_IRQ, 0);
++	fpc_irq_pad_locked(saved_pad, false);
++	pad_ies = rd32(fpc_iocfg_base, IOCFG_FPC_IES) & FPC_IRQ_INPUT;
++	pad_smt = rd32(fpc_iocfg_base, IOCFG_FPC_SMT) & FPC_IRQ_SCHMITT;
++	gpio_set_output(PIN_FPC_RST, false);
++	gpio_set_mode(PIN_FPC_RST, 0);
++
++	if (!hakios_mtk_spmi_write8(SID_MT6368, MT6368_VFP_VOCAL,
++	    (uint8_t)vocal & ~MT6368_VFP_VOLT_MASK) ||
++	    !hakios_mtk_spmi_write8(SID_MT6368, MT6368_VFP_VOSEL,
++	    ((uint8_t)vsel & ~MT6368_VFP_VOLT_MASK) | MT6368_VFP_VOSEL_3V3) ||
++	    !hakios_mtk_spmi_write8(SID_MT6368, MT6368_VFP_EN, (uint8_t)vfp_en | 1u)) {
++		error = EIO;
++	} else {
++		IOSleep(10); /* Includes the stock driver's 5 ms reset-low hold. */
++		powered = hakios_mtk_spmi_read8(SID_MT6368, MT6368_VFP_EN);
++		selector = hakios_mtk_spmi_read8(SID_MT6368, MT6368_VFP_VOSEL);
++		if (powered < 0 || !(powered & 1) || selector < 0 ||
++		    ((uint32_t)selector & MT6368_VFP_VOLT_MASK) != MT6368_VFP_VOSEL_3V3) {
++			error = EIO;
++		} else {
++			low = gpio_in_level(PIN_FPC_IRQ);
++			gpio_set_output(PIN_FPC_RST, true);
++			fpc_sample_reset_irq_locked(low, &irq);
++			gpio_set_output(PIN_FPC_RST, false);
++		}
++	}
++
++	bool disabled = hakios_mtk_spmi_write8(SID_MT6368, MT6368_VFP_EN, (uint8_t)vfp_en);
++	int restored = hakios_mtk_spmi_read8(SID_MT6368, MT6368_VFP_EN);
++	if (!disabled || restored != vfp_en) {
++		error = EIO;
++	} else {
++		bool restored_vsel = hakios_mtk_spmi_write8(SID_MT6368, MT6368_VFP_VOSEL, (uint8_t)vsel);
++		bool restored_vocal = hakios_mtk_spmi_write8(SID_MT6368, MT6368_VFP_VOCAL, (uint8_t)vocal);
++		if (!restored_vsel || !restored_vocal ||
++		    hakios_mtk_spmi_read8(SID_MT6368, MT6368_VFP_VOSEL) != vsel ||
++		    hakios_mtk_spmi_read8(SID_MT6368, MT6368_VFP_VOCAL) != vocal) {
++			error = EIO;
++		}
++	}
++	fpc_irq_pad_locked(saved_pad, true);
++	fpc_restore_gpio_locked(PIN_FPC_IRQ, irq_mode, irq_dir, irq_val);
++	fpc_restore_gpio_locked(PIN_FPC_RST, rst_mode, rst_dir, rst_val);
++
++	snprintf(fpc_info, sizeof(fpc_info),
++	    "reset vfp=%#x->%#x->%#x 3v3_sel=%#x irq_pad_ies=%u schmitt=%u irq_low=%u high_samples=%u rising=%u final=%u error=%d",
++	    (uint32_t)vfp_en, (uint32_t)powered, (uint32_t)restored, (uint32_t)selector,
++	    !!pad_ies, !!pad_smt, low, irq.high, irq.rising, irq.final, error);
++	return error;
+ }
+ 
+ static int
+@@ -494,29 +578,17 @@
+ 		    peri_before, !!(peri_before & SPI1_GATE), rst_mode_before, irq_mode_before, irq_before,
+ 		    rd32(spi1_base, SPI_CMD));
+ 	} else {
+-		uint32_t irq_low = 0, high_samples = 0, rising = 0, irq_after = 0;
+-
+-		fpc_power_on_3v3_locked();
+-		fpc_reset_poll_locked(50u, &irq_low, &high_samples, &rising, &irq_after);
+-
+-		int vfp_en_after = hakios_mtk_spmi_read8(SID_MT6368, MT6368_VFP_EN);
+-		int vfp_vsel_after = hakios_mtk_spmi_read8(SID_MT6368, MT6368_VFP_VOSEL);
+-		int vfp_vocal_after = hakios_mtk_spmi_read8(SID_MT6368, MT6368_VFP_VOCAL);
+-		uint32_t peri_after = rd32(peri_base, PERI_STA);
+-		snprintf(fpc_info, sizeof(fpc_info),
+-		    "rst vfp=%#x->%#x vsel=%#x->%#x vocal=%#x->%#x peri=%#x->%#x irq=%u->low=%u->hi=%u/50 rising=%u final=%u spi1_cmd=%#x",
+-		    (uint32_t)vfp_en_before, (uint32_t)vfp_en_after,
+-		    (uint32_t)vfp_vsel_before, (uint32_t)vfp_vsel_after,
+-		    (uint32_t)vfp_vocal_before, (uint32_t)vfp_vocal_after,
+-		    peri_before, peri_after, irq_before, irq_low, high_samples, rising, irq_after,
+-		    rd32(spi1_base, SPI_CMD));
++		snprintf(fpc_info, sizeof(fpc_info), "reset probe unavailable for vfp=%#x vsel=%#x vocal=%#x",
++		    (uint32_t)vfp_en_before, (uint32_t)vfp_vsel_before, (uint32_t)vfp_vocal_before);
++		error = fpc_electrical_probe_locked(vfp_en_before, vfp_vsel_before, vfp_vocal_before);
+ 	}
++
+ 	log_both("fpc", fpc_info);
+ 	lck_mtx_unlock(&mitee_lock);
+-	return 0;
++	return error;
+ }
+ SYSCTL_PROC(_kern_hakios, OID_AUTO, fpc_probe, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, NULL, 0, fpc_probe_sysctl, "I",
+-    "FPC FOD HW probe: 1 read-only state, 2 set 3.3V VFP/SPI1/reset pulse and poll IRQ");
++    "FPC FOD probe: 1 read-only state, 2 temporary 3.3 V power and GPIO reset/IRQ test");
+ 
+ static int
+ fpc_info_sysctl(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)

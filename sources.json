@@ -1,0 +1,16 @@
+{
+  "ios16": {
+    "upstream": "https://github.com/apple-oss-distributions/xnu",
+    "base": "c54f35ca767986246321eb901baf8f5ff7923f6a",
+    "patch": "kernel-hardware.patch",
+    "sha256": "d36ff3167dd09324fb4e36c6a27094b10d459359fa7d1ad5f234ea13202e68c4",
+    "files": 115
+  },
+  "ios18": {
+    "upstream": "https://github.com/apple-oss-distributions/xnu",
+    "base": "d4514f0bc1d3f944c22d92e68b646ac3fb40d452",
+    "patch": "kernel-hardware.patch",
+    "sha256": "d6ba3874ea5dfd7bfc41cbda7f717f42e486fdc616ed1b9d6ba526fa88331b66",
+    "files": 111
+  }
+}

@@ -1,0 +1,203 @@
+--- a/bsd/dev/hakios.mtkbacklight.c
++++ b/bsd/dev/hakios.mtkbacklight.c
+@@ -491,18 +491,21 @@
+ {
+ 	int off_error = 0;
+ 
+-	if (udfps_off_call != NULL) {
+-		thread_call_cancel(udfps_off_call);
+-	}
+ 	if (mapped() && !panel_asleep && !video_paused && (rd(DSI_MODE_CTRL) & 3) &&
+ 	    (rd(DSI_START) & 1) && !(rd(DSI_CON_CTRL) & DSI_DUAL_EN)) {
+ 		off_error = udfps_send_packet(udfps_light_off_cmd, sizeof(udfps_light_off_cmd));
+ 		if (off_error) {
+ 			off_error = udfps_send_packet(udfps_light_off_cmd, sizeof(udfps_light_off_cmd));
+ 		}
++	}
++	if (off_error) {
++		return off_error;
++	}
++	if (udfps_off_call != NULL) {
++		thread_call_cancel(udfps_off_call);
+ 	}
+ 	__atomic_store_n(&udfps_lit, 0, __ATOMIC_RELAXED);
+-	return off_error;
++	return 0;
+ }
+ 
+ static void
+@@ -559,19 +562,22 @@
+ 		cmd[12] = 0xa5;
+ 		cmd[17] = 0x50;
+ 	}
+-	int err = udfps_send_packet(cmd, sizeof(cmd));
+-	if (!err) {
+-		uint64_t deadline;
+-
+-		__atomic_store_n(&udfps_lit, mode, __ATOMIC_RELAXED);
+-		if (udfps_off_call == NULL) {
+-			udfps_off_call = thread_call_allocate(udfps_timeout_fn, NULL);
++	if (udfps_off_call == NULL) {
++		udfps_off_call = thread_call_allocate(udfps_timeout_fn, NULL);
++		if (udfps_off_call == NULL) {
++			return ENOMEM;
+ 		}
+-		if (udfps_off_call != NULL) {
+-			clock_interval_to_deadline(5000, NSEC_PER_MSEC, &deadline);
+-			thread_call_enter_delayed(udfps_off_call, deadline);
+-		}
+ 	}
++	uint64_t deadline;
++	clock_interval_to_deadline(5000, NSEC_PER_MSEC, &deadline);
++	thread_call_enter_delayed(udfps_off_call, deadline);
++
++	int err = udfps_send_packet(cmd, sizeof(cmd));
++	/* A timeout can mean the panel received the packet without a completion event. */
++	__atomic_store_n(&udfps_lit, mode, __ATOMIC_RELAXED);
++	if (err) {
++		(void)udfps_off_locked();
++	}
+ 	return err;
+ }
+ 
+--- a/bsd/dev/hakios.mitee.c
++++ b/bsd/dev/hakios.mitee.c
+@@ -4,7 +4,6 @@
+  * Runtime controls:
+  *   kern.hakios.mitee_probe = 1   discovers FF-A 64-bit endpoint ID (0x8001), SHM (0x7f200000), log buffer & updates mitee_info
+  *   kern.hakios.mitee_probe = 2   test mapping the message page without touching its contents
+- *   kern.hakios.mitee_probe = 3   test FPC session after discovering and mapping the message page
+  *   kern.hakios.mitee_dst         discovered FF-A Secure Partition ID (0 until probed)
+  *   kern.hakios.fpc_probe   = 1   read-only dump of MT6368 VFP (SID 5 0x1c4d/0x1da0/0x1da1), PERI SPI1 gate, GPIO8/134, SPI1
+  *   kern.hakios.fpc_probe   = 2   programs VFP = 3.3 V (vocal=0, vsel=0x0d), enables VFP + SPI1, pulses GPIO134, polls GPIO8
+@@ -49,12 +48,6 @@
+ #define OPTEE_FFA_EXCHANGE_CAPABILITIES  2u
+ #define OPTEE_FFA_GET_SHM_CONFIG         10u
+ #define OPTEE_FFA_GET_MITEE_LOG_BUFFER   11u
+-#define OPTEE_FFA_YIELDING_CALL_WITH_ARG 0x80000000u
+-
+-/* OP-TEE message header / parameter constants for OPEN_SESSION test. */
+-#define OPTEE_MSG_CMD_OPEN_SESSION       0u
+-#define OPTEE_MSG_ATTR_TYPE_VALUE_INPUT  0x1u
+-#define OPTEE_MSG_ATTR_META              0x100u
+ #define MITEE_FPC_SHM_BASE               0x7f200000ULL
+ #define MITEE_FPC_SHM_SIZE               0x200000ULL
+ 
+@@ -76,25 +69,6 @@
+ #define MT6368_VFP_VOCAL                 0x1da0u
+ #define MT6368_VFP_VOSEL                 0x1da1u
+ #define MT6368_VFP_VOSEL_3V3             0x0du /* ldo_volt_table1[13] = 3300000 uV */
+-
+-struct optee_msg_param_raw {
+-	uint64_t attr;
+-	uint64_t a;
+-	uint64_t b;
+-	uint64_t c;
+-};
+-
+-struct optee_msg_arg_raw {
+-	uint32_t cmd;
+-	uint32_t func;
+-	uint32_t session;
+-	uint32_t cancel_id;
+-	uint32_t pad;
+-	uint32_t ret;
+-	uint32_t ret_origin;
+-	uint32_t num_params;
+-	struct optee_msg_param_raw params[2];
+-};
+ 
+ SYSCTL_DECL(_kern_hakios);
+ 
+@@ -307,61 +281,6 @@
+ }
+ 
+ static int
+-mitee_probe_open_session_locked(void)
+-{
+-	if (!mitee_shm_va) {
+-		snprintf(mitee_info, sizeof(mitee_info), "open_session needs successful probe 2");
+-		log_both("mitee", mitee_info);
+-		return ENXIO;
+-	}
+-
+-	/* FPC FOD TA UUID: f13010e0-2ae1-11e5-896a-0002a5d5c51d (RFC 4122 big-endian bytes). */
+-	static const uint8_t fpc_ta_uuid[16] = {
+-		0xf1, 0x30, 0x10, 0xe0, 0x2a, 0xe1, 0x11, 0xe5,
+-		0x89, 0x6a, 0x00, 0x02, 0xa5, 0xd5, 0xc5, 0x1d,
+-	};
+-	struct optee_msg_arg_raw msg;
+-	memset(&msg, 0, sizeof(msg));
+-	msg.cmd = OPTEE_MSG_CMD_OPEN_SESSION;
+-	msg.cancel_id = 1;
+-	msg.num_params = 2;
+-	msg.params[0].attr = OPTEE_MSG_ATTR_TYPE_VALUE_INPUT | OPTEE_MSG_ATTR_META;
+-	msg.params[1].attr = OPTEE_MSG_ATTR_TYPE_VALUE_INPUT | OPTEE_MSG_ATTR_META;
+-	memcpy(&msg.params[0].a, fpc_ta_uuid, sizeof(fpc_ta_uuid));
+-	processor_t previous;
+-	int err = mitee_bind_service_cpu(&previous);
+-	if (err) {
+-		snprintf(mitee_info, sizeof(mitee_info), "open_fpc: service CPU unavailable: %d", err);
+-		log_both("mitee", mitee_info);
+-		return err;
+-	}
+-	uint64_t affinity = mitee_current_affinity();
+-	snprintf(mitee_info, sizeof(mitee_info), "writing FPC request on affinity %#llx", affinity);
+-	log_both("mitee", mitee_info);
+-	memcpy((void *)mitee_shm_va, &msg, sizeof(msg));
+-	__builtin_arm_dsb(0xf);
+-	snprintf(mitee_info, sizeof(mitee_info), "opening FPC session on affinity %#llx", affinity);
+-	log_both("mitee", mitee_info);
+-	struct smc_res r = ffa_direct_req(mitee_src_id, mitee_dst_id,
+-	    OPTEE_FFA_YIELDING_CALL_WITH_ARG,
+-	    (uint32_t)(mitee_shm_pa >> 32),
+-	    (uint32_t)(mitee_shm_pa & 0xffffffffu),
+-	    0, 0);
+-	thread_bind(previous);
+-
+-	struct optee_msg_arg_raw reply;
+-	__builtin_arm_dsb(0xf);
+-	memcpy(&reply, (const void *)mitee_shm_va, sizeof(reply));
+-
+-	snprintf(mitee_info, sizeof(mitee_info),
+-	    "open_fpc affinity=%#llx a0=%#llx a2=%#llx w3=%#llx w4=%#llx w5=%#llx w6=%#llx w7=%#llx msg_ret=%#x orig=%#x sess=%#x",
+-	    affinity, r.a0, r.a2, r.a3, r.a4, r.a5, r.a6, r.a7,
+-	    reply.ret, reply.ret_origin, reply.session);
+-	log_both("mitee", mitee_info);
+-	return is_direct_resp(r.a0) && r.a3 == 0 && reply.ret == 0 && reply.session != 0 ? 0 : EIO;
+-}
+-
+-static int
+ mitee_probe_sysctl(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)
+ {
+ 	int val = 0, error = sysctl_handle_int(oidp, &val, 0, req);
+@@ -369,26 +288,24 @@
+ 	if (error || !req->newptr) {
+ 		return error;
+ 	}
+-	if (val < 1 || val > 3) {
++	if (val < 1 || val > 2) {
+ 		return EINVAL;
+ 	}
+ 
+ 	lck_mtx_lock(&mitee_lock);
+ 	if (val == 1) {
+ 		error = mitee_probe_discovery_locked();
+-	} else if (val == 2) {
++	} else {
+ 		error = mitee_ensure_shm_mapped_locked();
+ 		snprintf(mitee_info, sizeof(mitee_info), "message page mapping: %d", error);
+ 		log_both("mitee", mitee_info);
+-	} else {
+-		error = mitee_probe_open_session_locked();
+ 	}
+ 	lck_mtx_unlock(&mitee_lock);
+ 
+ 	return error;
+ }
+ SYSCTL_PROC(_kern_hakios, OID_AUTO, mitee_probe, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, NULL, 0, mitee_probe_sysctl, "I",
+-    "1: discover MITEE, 2: map message page, 3: test FPC session");
++    "1: discover MITEE, 2: map message page without accessing its contents");
+ 
+ static int
+ mitee_info_sysctl(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)

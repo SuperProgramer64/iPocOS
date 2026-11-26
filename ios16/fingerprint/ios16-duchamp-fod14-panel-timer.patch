@@ -1,0 +1,33 @@
+--- a/bsd/dev/hakios.mtkbacklight.c
++++ b/bsd/dev/hakios.mtkbacklight.c
+@@ -198,6 +198,7 @@
+ static uint32_t video_mode, video_stops, video_starts, video_failures;
+ /* The n11a panel waits four frames at 120 Hz before LOCAL_HBM_UI_READY. */
+ #define UDFPS_SETTLE_MS 34u
++#define UDFPS_OFF_RETRY_MS 250u
+ static int udfps_arm, udfps_gir, udfps_lit;
+ static uint64_t udfps_ready_at, udfps_off_at;
+ static thread_call_t udfps_off_call;
+@@ -504,6 +505,12 @@
+ 		}
+ 	}
+ 	if (off_error) {
++		/* The original timer may already be running. Keep trying until the
++		 * off packet completes or the panel is suspended. */
++		if (udfps_lit && udfps_off_call != NULL) {
++			clock_interval_to_deadline(UDFPS_OFF_RETRY_MS, NSEC_PER_MSEC, &udfps_off_at);
++			thread_call_enter_delayed(udfps_off_call, udfps_off_at);
++		}
+ 		return off_error;
+ 	}
+ 	if (udfps_off_call != NULL) {
+@@ -518,7 +525,8 @@
+ udfps_timeout_fn(__unused thread_call_param_t p0, __unused thread_call_param_t p1)
+ {
+ 	lck_mtx_lock(&backlight_lock);
+-	if (udfps_lit) {
++	/* An old callback can acquire this lock after a new pulse has been armed. */
++	if (udfps_lit && udfps_off_at && mach_absolute_time() >= udfps_off_at) {
+ 		int err = udfps_off_locked();
+ 
+ 		say("mtkbacklight: udfps safety timeout off error %u%.0u%.0u%.0u\n", (uint32_t)err, 0, 0, 0);

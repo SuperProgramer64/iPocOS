@@ -1,0 +1,86 @@
+--- a/bsd/dev/hakios.mtkbacklight.c
++++ b/bsd/dev/hakios.mtkbacklight.c
+@@ -24,6 +24,7 @@
+ #include <kern/locks.h>
+ #include <libkern/libkern.h>
+ #include <mach/mach_types.h>
++#include <pexpert/pexpert.h>
+ #include <sys/errno.h>
+ #include <sys/sysctl.h>
+ #include <sys/systm.h>
+@@ -440,7 +441,75 @@
+ SYSCTL_PROC(_kern_hakios, OID_AUTO, backlight, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED, NULL, 0, backlight_sysctl, "I",
+     "the panel's brightness, 1..4095 (2047 the normal maximum); -1 until one is set");
+ 
++/* MT6897 video-mode command data banks are contiguous. Caller holds backlight_lock. */
+ static int
++udfps_send_packet(const uint8_t *payload, uint32_t length)
++{
++	for (uint32_t offset = 0; offset < length; offset += 4) {
++		uint32_t word = 0;
++
++		for (uint32_t byte = 0; byte < 4 && offset + byte < length; byte++) {
++			word |= (uint32_t)payload[offset + byte] << (8 * byte);
++		}
++		wr(VM_CMD_DATA0 + offset, word);
++	}
++	return vm_go(length << 16 | DCS_LONG_WRITE << 8 | VM_LONG_PACKET | VM_BTA | VM_CMD_EN | VM_TS_VFP_EN);
++}
++
++static int
++udfps_light_probe_sysctl(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)
++{
++	/* n11a-41-02-0b low white LHBM profile. At DBV 2047 both GIR tables give 0x3ff0. */
++	static const uint8_t light_on[] = {
++		0xa9, 0x02, 0x00, 0xb5, 0x2c, 0x2c, 0x00, 0x01, 0x00, 0x87, 0x00, 0x05,
++		0x65, 0x3f, 0xf0, 0x00, 0x00, 0x40, 0x01, 0x00, 0x8b, 0x00, 0x00, 0x10,
++	};
++	static const uint8_t light_off[] = {
++		0xa9, 0x02, 0x00, 0xb5, 0x2c, 0x2c, 0x03, 0x01, 0x00, 0x87, 0x00,
++		0x03, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x8b, 0x00, 0x00, 0x00,
++	};
++	int armed = 0, pulse = 0, error = sysctl_handle_int(oidp, &pulse, 0, req);
++
++	if (error || !req->newptr) {
++		return error;
++	}
++	if (pulse != 1) {
++		return EINVAL;
++	}
++	if (!PE_parse_boot_argn("hakios_udfps_n11a41", &armed, sizeof(armed)) || armed != 1) {
++		return ENOTSUP;
++	}
++
++	lck_mtx_lock(&backlight_lock);
++	if (display_dark || panel_asleep || video_paused || last_level != 2047) {
++		error = EBUSY;
++	} else if (!mapped()) {
++		error = ENXIO;
++	} else if (!(rd(DSI_MODE_CTRL) & 3) || !(rd(DSI_START) & 1) || (rd(DSI_CON_CTRL) & DSI_DUAL_EN)) {
++		error = EBUSY;
++	} else {
++		error = udfps_send_packet(light_on, sizeof(light_on));
++		if (!error) {
++			IOSleep(150);
++		}
++		/* A timeout does not establish that the panel missed the command. */
++		int off_error = udfps_send_packet(light_off, sizeof(light_off));
++		if (off_error) {
++			off_error = udfps_send_packet(light_off, sizeof(light_off));
++		}
++		say("mtkbacklight: udfps probe on error %u, off error %u%.0u%.0u\n",
++		    (uint32_t)error, (uint32_t)off_error, 0, 0);
++		if (!error) {
++			error = off_error;
++		}
++	}
++	lck_mtx_unlock(&backlight_lock);
++	return error;
++}
++SYSCTL_PROC(_kern_hakios, OID_AUTO, udfps_light_probe, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, NULL, 0, udfps_light_probe_sysctl, "I",
++    "write 1 to pulse local fingerprint illumination for 150 ms on an opted-in n11a-41 panel");
++
++static int
+ backlight_probe_sysctl(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)
+ {
+ 	int value = 0, error = sysctl_handle_int(oidp, &value, 0, req);

@@ -1,0 +1,86 @@
+--- a/bsd/dev/hakios.mitee.c
++++ b/bsd/dev/hakios.mitee.c
+@@ -78,6 +78,8 @@
+ #define FPC_EINT_BIT                     1u
+ #define FPC_EINT_ACK                     0x040u
+ #define FPC_EINT_MASK                    0x080u
++#define FPC_EINT_MASK_SET                0x0c0u
++#define FPC_EINT_MASK_CLR                0x100u
+ #define FPC_EINT_SENS                    0x140u
+ #define FPC_EINT_SENS_SET                0x180u
+ #define FPC_EINT_SENS_CLR                0x1c0u
+@@ -510,7 +512,7 @@
+ 
+ struct fpc_eint_probe {
+ 	bool touched;
+-	uint32_t domain, sensitivity, polarity;
++	uint32_t domain, sensitivity, polarity, masked, pending, debounce, software;
+ };
+ 
+ static bool
+@@ -527,21 +529,27 @@
+ 		if (!fpc_eint_base) {
+ 			return ENXIO;
+ 		}
+-	}
+-
+-	/* Leave active lines, pending events, and configured debounce untouched. */
+-	if (!(rd32(fpc_eint_base, FPC_EINT_MASK) & FPC_EINT_BIT) ||
+-	    (rd32(fpc_eint_base, FPC_EINT_SOFT) & FPC_EINT_BIT) ||
+-	    (rd32(fpc_eint_base, FPC_EINT_DEBOUNCE) & FPC_EINT_BIT) ||
+-	    fpc_eint_pending_locked()) {
+-		return EBUSY;
+ 	}
+ 
+ 	uint32_t domain = rd32(fpc_eint_base, FPC_EINT_DOM_EN);
+ 	state->domain = domain & FPC_EINT_BIT;
++	state->masked = rd32(fpc_eint_base, FPC_EINT_MASK) & FPC_EINT_BIT;
++	state->software = rd32(fpc_eint_base, FPC_EINT_SOFT) & FPC_EINT_BIT;
++	state->debounce = rd32(fpc_eint_base, FPC_EINT_DEBOUNCE) & FPC_EINT_BIT;
++	state->pending = fpc_eint_pending_locked();
++	/* An unmasked line can only be masked here while it is detached from AP. */
++	if ((!state->masked && state->domain) || state->software || state->debounce || state->pending) {
++		return EBUSY;
++	}
+ 	state->sensitivity = rd32(fpc_eint_base, FPC_EINT_SENS) & FPC_EINT_BIT;
+ 	state->polarity = rd32(fpc_eint_base, FPC_EINT_POL) & FPC_EINT_BIT;
+ 	state->touched = true;
++	if (!state->masked) {
++		wr32(fpc_eint_base, FPC_EINT_MASK_SET, FPC_EINT_BIT);
++		if (!(rd32(fpc_eint_base, FPC_EINT_MASK) & FPC_EINT_BIT)) {
++			return EIO;
++		}
++	}
+ 	wr32(fpc_eint_base, FPC_EINT_POL_SET, FPC_EINT_BIT);
+ 	wr32(fpc_eint_base, FPC_EINT_SENS_CLR, FPC_EINT_BIT);
+ 	if (!state->domain) {
+@@ -568,11 +576,14 @@
+ 	}
+ 	wr32(fpc_eint_base, state->sensitivity ? FPC_EINT_SENS_SET : FPC_EINT_SENS_CLR, FPC_EINT_BIT);
+ 	wr32(fpc_eint_base, state->polarity ? FPC_EINT_POL_SET : FPC_EINT_POL_CLR, FPC_EINT_BIT);
+-	return (rd32(fpc_eint_base, FPC_EINT_DOM_EN) & FPC_EINT_BIT) == state->domain &&
++	bool restored = (rd32(fpc_eint_base, FPC_EINT_DOM_EN) & FPC_EINT_BIT) == state->domain &&
+ 	    (rd32(fpc_eint_base, FPC_EINT_SENS) & FPC_EINT_BIT) == state->sensitivity &&
+ 	    (rd32(fpc_eint_base, FPC_EINT_POL) & FPC_EINT_BIT) == state->polarity &&
+-	    (rd32(fpc_eint_base, FPC_EINT_MASK) & FPC_EINT_BIT) &&
+ 	    !fpc_eint_pending_locked();
++	if (restored && !state->masked) {
++		wr32(fpc_eint_base, FPC_EINT_MASK_CLR, FPC_EINT_BIT);
++	}
++	return restored && (rd32(fpc_eint_base, FPC_EINT_MASK) & FPC_EINT_BIT) == state->masked;
+ }
+ 
+ static int
+@@ -682,10 +693,10 @@
+ 	fpc_restore_gpio_locked(PIN_FPC_RST, rst_mode, rst_dir, rst_val);
+ 
+ 	snprintf(fpc_info, sizeof(fpc_info),
+-	    "reset vfp=%#x->%#x->%#x 3v3_sel=%#x irq_pad_ies=%u schmitt=%u irq_low=%u high_samples=%u rising=%u final=%u error=%d spi_requested=%u spi_ready=%u spi_restored=%u eint_requested=%u eint_latched=%d eint_error=%d eint_restored=%u",
++	    "reset vfp=%#x->%#x->%#x 3v3_sel=%#x irq_pad_ies=%u schmitt=%u irq_low=%u high_samples=%u rising=%u final=%u error=%d spi_requested=%u spi_ready=%u spi_restored=%u eint_requested=%u eint_latched=%d eint_error=%d eint_restored=%u eint_mask0=%u eint_dom0=%u eint_raw0=%u eint_deb0=%u eint_soft0=%u",
+ 	    (uint32_t)vfp_en, (uint32_t)powered, (uint32_t)restored, (uint32_t)selector,
+ 	    !!pad_ies, !!pad_smt, low, irq.high, irq.rising, irq.final, error,
+-	    with_spi, spi_ready, spi_restored, with_latch, latched, eint_error, eint_restored);
++	    with_spi, spi_ready, spi_restored, with_latch, latched, eint_error, eint_restored, eint.masked, eint.domain, eint.pending, eint.debounce, eint.software);
+ 	return error;
+ }
+ 

@@ -1,0 +1,7 @@
+/redwood/bin/usbmux_watchdog &
+/redwood/bin/hakios_ptpd &
+/redwood/bin/run_log &
+/redwood/bin/gpu_drain_control 15
+/redwood/bin/peripheral18-prepare
+/redwood/bin/gpu18-ready || true
+exec /sbin/launchd.darwin

@@ -1,0 +1,239 @@
+d	755	64	0	/private/var/Keychains
+d	755	0	0	/private/var/Managed Preferences
+d	755	501	501	/private/var/Managed Preferences/mobile
+d	755	0	0	/private/var/MobileAsset
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset/AssetData
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/1d2111630fc9db4987eac0118a22245c6b478a00.asset
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/1d2111630fc9db4987eac0118a22245c6b478a00.asset/AssetData
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/3429bf14deee81ef662912a49714bf9fdddfd757.asset
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/3429bf14deee81ef662912a49714bf9fdddfd757.asset/AssetData
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/47ea4afd1e062c03ee705351eebb3278c2095420.asset
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/47ea4afd1e062c03ee705351eebb3278c2095420.asset/AssetData
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ar.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ca.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/cs.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/da.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/de.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/el.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/en_AU.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/en_GB.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/es.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/es_419.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/fi.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/fireplace
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/forest
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/fr.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/fr_CA.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/he.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/hi.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/hr.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/hu.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/id.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/it.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ja.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ko.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ms.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/night
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/nl.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/no.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ocean
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/pl.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/pt_BR.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/pt_PT.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/rain
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ro.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ru.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/sk.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/stream
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/sv.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/th.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/tr.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/uk.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/vi.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/whitenoise
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/zh_CN.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/zh_HK.lproj
+d	755	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/zh_TW.lproj
+d	755	0	0	/private/var/MobileDevice
+d	755	501	501	/private/var/MobileDevice/ProvisioningProfiles
+d	755	0	0	/private/var/MobileSoftwareUpdate
+d	777	0	80	/private/var/OOPJit
+d	700	0	0	/private/var/audit
+d	700	501	501	/private/var/buddy
+d	755	0	0	/private/var/containers
+d	755	0	0	/private/var/containers/Bundle
+d	755	0	0	/private/var/containers/Data
+d	755	0	0	/private/var/containers/Shared
+d	755	501	501	/private/var/datamigrator
+d	755	0	0	/private/var/db
+d	755	0	0	/private/var/db/DarwinDirectory
+d	755	0	0	/private/var/db/DarwinDirectory/local
+d	755	0	0	/private/var/db/DarwinDirectory/local/groups
+d	755	0	0	/private/var/db/DarwinDirectory/local/users
+d	755	0	0	/private/var/db/DumpPanic
+d	755	0	0	/private/var/db/ExtensibleSSO
+d	755	0	0	/private/var/db/ExtensibleSSO/Configuration
+d	700	0	0	/private/var/db/Sandbox
+d	777	501	501	/private/var/db/UpdateMetrics
+d	751	278	278	/private/var/db/accessoryupdater
+d	750	263	263	/private/var/db/analyticsd
+d	755	300	300	/private/var/db/aonsensed
+d	755	245	245	/private/var/db/astris
+d	751	501	501	/private/var/db/biome
+d	755	501	501	/private/var/db/com.apple.devicemanagementclient
+d	755	0	0	/private/var/db/com.apple.dt.automationmode
+d	755	501	501	/private/var/db/com.apple.findmy.findmybeaconingd
+d	755	304	304	/private/var/db/com.apple.naturallanguaged
+d	755	0	0	/private/var/db/com.apple.xpc.launchd
+d	755	0	0	/private/var/db/com.apple.xpc.launchd/config
+d	700	0	0	/private/var/db/com.apple.xpc.roleaccountd.staging
+d	750	280	280	/private/var/db/coreml
+d	750	284	284	/private/var/db/darwindaemon
+d	750	0	0	/private/var/db/darwindaemon/Library
+d	711	257	257	/private/var/db/datadetectors
+d	751	272	272	/private/var/db/diagnostics
+d	755	272	272	/private/var/db/diagnostics/timesync
+d	750	271	271	/private/var/db/diskimagesiod
+d	755	297	297	/private/var/db/eligibilityd
+d	755	254	254	/private/var/db/findmydevice
+d	750	501	501	/private/var/db/fpsd
+d	700	267	267	/private/var/db/gpsd
+d	1777	0	0	/private/var/db/hakios-metal-cache
+d	750	279	279	/private/var/db/knowledgegraphd
+d	700	213	213	/private/var/db/lockdown
+d	755	501	501	/private/var/db/lsd
+d	1777	0	0	/private/var/db/m2v
+d	1777	0	0	/private/var/db/m2v-fn
+d	700	0	0	/private/var/db/m2v-fn/u0
+d	700	501	501	/private/var/db/m2v-fn/u501
+d	750	283	283	/private/var/db/mmaintenanced
+d	700	301	301	/private/var/db/modelmanagerd
+d	750	501	501	/private/var/db/nearbyd
+d	755	249	249	/private/var/db/ondemand
+d	755	297	297	/private/var/db/os_eligibility
+d	750	269	269	/private/var/db/reportmemoryexception
+d	750	277	277	/private/var/db/rmd
+d	755	303	303	/private/var/db/swtransparencyd
+d	755	0	0	/private/var/db/sysdiagnose
+d	755	501	501	/private/var/db/sysdiagnose/com.apple.ScreenshotServicesService
+d	700	0	0	/private/var/db/sysdiagnose/com.apple.sysdiagnose
+d	755	0	0	/private/var/db/systemstats
+d	750	266	266	/private/var/db/timed
+d	755	0	0	/private/var/db/timezone
+d	755	272	272	/private/var/db/uuidtext
+d	755	270	270	/private/var/dextcores
+d	755	0	3	/private/var/empty
+d	755	0	0	/private/var/folders
+d	755	0	0	/private/var/hardware
+d	755	33	33	/private/var/installd
+d	700	0	0	/private/var/keybags
+d	755	0	0	/private/var/log
+d	755	0	0	/private/var/log/asl
+d	755	0	0	/private/var/log/com.apple.xpc.launchd
+d	755	65	0	/private/var/log/mDNSResponder
+d	755	0	0	/private/var/log/ppp
+d	755	0	0	/private/var/logs
+d	755	0	0	/private/var/logs/Baseband
+d	755	501	501	/private/var/logs/WindowServer
+d	755	501	501	/private/var/logs/hidfw-crashlogs
+d	755	501	501	/private/var/logs/mediaserverd
+d	711	501	501	/private/var/mobile
+d	755	501	501	/private/var/mobile/Applications
+d	755	501	501	/private/var/mobile/Containers
+d	755	501	501	/private/var/mobile/Containers/Data
+d	755	501	501	/private/var/mobile/Containers/Shared
+d	711	501	501	/private/var/mobile/Library
+d	700	501	501	/private/var/mobile/Library/AddressBook
+d	755	501	501	/private/var/mobile/Library/Application Support
+d	700	501	501	/private/var/mobile/Library/Caches
+d	700	501	501	/private/var/mobile/Library/Cookies
+d	775	501	286	/private/var/mobile/Library/ExternalAccessory
+d	755	501	501	/private/var/mobile/Library/Inboxes
+d	700	501	501	/private/var/mobile/Library/Keyboard
+d	775	501	501	/private/var/mobile/Library/Logs
+d	775	501	501	/private/var/mobile/Library/Logs/CrashReporter
+d	755	501	501	/private/var/mobile/Library/Logs/CrashReporter/DiagnosticLogs
+d	700	501	501	/private/var/mobile/Library/Metadata
+d	755	501	501	/private/var/mobile/Library/Preferences
+d	700	501	501	/private/var/mobile/Library/Safari
+d	700	501	501	/private/var/mobile/Library/WebClips
+d	750	501	501	/private/var/mobile/Media
+d	750	501	501	/private/var/mobile/Media/DCIM
+d	750	501	501	/private/var/mobile/Media/PhotoData
+d	750	501	501	/private/var/mobile/Media/Photos
+d	700	501	501	/private/var/mobile/tmp
+d	755	0	0	/private/var/msgs
+d	755	24	0	/private/var/networkd
+d	755	0	0	/private/var/preferences
+d	755	272	272	/private/var/preferences/Logging
+d	755	272	272	/private/var/preferences/Logging/Processes
+d	755	272	272	/private/var/preferences/Logging/Subsystems
+d	755	0	0	/private/var/protected
+d	755	282	0	/private/var/protected/trustd
+d	755	0	0	/private/var/root
+d	755	0	0	/private/var/root/Library
+d	700	0	0	/private/var/root/Library/Caches
+d	700	0	0	/private/var/root/Library/Logs
+d	700	0	0	/private/var/root/Library/Preferences
+d	775	0	1	/private/var/run
+d	755	0	0	/private/var/select
+d	777	0	0	/private/var/tmp
+d	755	0	0	/private/var/vm
+d	755	25	25	/private/var/wireless
+d	755	25	25	/private/var/wireless/Library
+d	755	25	25	/private/var/wireless/baseband_data
+l	/var/db/timezone/zoneinfo/US/Pacific	/private/var/db/timezone/localtime
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset/Info.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset/Info.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset/AssetData/CarPlayAppDenylist.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset/AssetData/CarPlayAppDenylist.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset/AssetData/CarPlayCapabilities.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset/AssetData/CarPlayCapabilities.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset/AssetData/CarPlayDisabledAssetIDs.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset/AssetData/CarPlayDisabledAssetIDs.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset/AssetData/CarPlayLiveActivitiesDenylist.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CarExperienceAssets/281779a4b5f38c348e28b6d402fafd4b0caeaa2d.asset/AssetData/CarPlayLiveActivitiesDenylist.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/1d2111630fc9db4987eac0118a22245c6b478a00.asset/AssetSource.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/1d2111630fc9db4987eac0118a22245c6b478a00.asset/AssetSource.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/1d2111630fc9db4987eac0118a22245c6b478a00.asset/Info.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/1d2111630fc9db4987eac0118a22245c6b478a00.asset/Info.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/1d2111630fc9db4987eac0118a22245c6b478a00.asset/AssetData/anchor.cfg	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/1d2111630fc9db4987eac0118a22245c6b478a00.asset/AssetData/anchor.cfg
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/3429bf14deee81ef662912a49714bf9fdddfd757.asset/AssetSource.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/3429bf14deee81ef662912a49714bf9fdddfd757.asset/AssetSource.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/3429bf14deee81ef662912a49714bf9fdddfd757.asset/Info.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/3429bf14deee81ef662912a49714bf9fdddfd757.asset/Info.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/3429bf14deee81ef662912a49714bf9fdddfd757.asset/AssetData/anchor.cfg	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/3429bf14deee81ef662912a49714bf9fdddfd757.asset/AssetData/anchor.cfg
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/47ea4afd1e062c03ee705351eebb3278c2095420.asset/AssetSource.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/47ea4afd1e062c03ee705351eebb3278c2095420.asset/AssetSource.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/47ea4afd1e062c03ee705351eebb3278c2095420.asset/Info.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/47ea4afd1e062c03ee705351eebb3278c2095420.asset/Info.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/47ea4afd1e062c03ee705351eebb3278c2095420.asset/AssetData/anchor.cfg	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_CoreAS/47ea4afd1e062c03ee705351eebb3278c2095420.asset/AssetData/anchor.cfg
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/Info.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/Info.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Info.json	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Info.json
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/SupportVersion.plist	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/SupportVersion.plist
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/SSLocalizedAssets.loctable	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/SSLocalizedAssets.loctable
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/fireplace/artwork.jpg	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/fireplace/artwork.jpg
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/fireplace/demo.m4a	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/fireplace/demo.m4a
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/forest/artwork.jpg	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/forest/artwork.jpg
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/forest/demo.m4a	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/forest/demo.m4a
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/night/artwork.jpg	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/night/artwork.jpg
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/night/demo.m4a	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/night/demo.m4a
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ocean/artwork.jpg	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ocean/artwork.jpg
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ocean/demo.m4a	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/ocean/demo.m4a
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/rain/artwork.jpg	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/rain/artwork.jpg
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/rain/demo.m4a	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/rain/demo.m4a
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/stream/artwork.jpg	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/stream/artwork.jpg
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/stream/demo.m4a	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/stream/demo.m4a
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/whitenoise/artwork.jpg	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/whitenoise/artwork.jpg
+f	644	0	0	/private/var/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/whitenoise/demo.m4a	/usr/share/hakios18/var-template/MobileAsset/PreinstalledAssetsV2/InstallWithOs/com_apple_MobileAsset_SoundScapesPickerAssets/5223134c9d602a6a5ddada7b8fd315e09f1dd351.asset/AssetData/Resources/whitenoise/demo.m4a
+f	644	0	0	/private/var/OOPJit/anchor	/usr/share/hakios18/var-template/OOPJit/anchor
+f	644	0	0	/private/var/db/DarwinDirectory/local/recordStore.data	/usr/share/hakios18/var-template/db/DarwinDirectory/local/recordStore.data
+f	644	0	501	/private/var/db/sysdiagnose/com.apple.ScreenshotServicesService/.file	/usr/share/hakios18/var-template/db/sysdiagnose/com.apple.ScreenshotServicesService/.file
+f	644	0	0	/private/var/db/sysdiagnose/com.apple.sysdiagnose/.file	/usr/share/hakios18/var-template/db/sysdiagnose/com.apple.sysdiagnose/.file
+f	600	0	0	/private/var/keybags/systembag.kb	/usr/share/hakios18/var-template/keybags/systembag.kb
+f	444	501	501	/private/var/mobile/.forward	/usr/share/hakios18/var-template/mobile/.forward
+f	444	501	501	/private/var/mobile/Library/.localized	/usr/share/hakios18/var-template/mobile/Library/.localized
+f	644	501	501	/private/var/mobile/Library/Preferences/.GlobalPreferences.plist	/usr/share/hakios18/var-template/mobile/Library/Preferences/.GlobalPreferences.plist
+f	644	501	501	/private/var/mobile/Library/Preferences/com.apple.migration.plist	/usr/share/hakios18/var-template/mobile/Library/Preferences/com.apple.migration.plist
+f	644	501	501	/private/var/mobile/Library/Preferences/com.apple.purplebuddy.plist	/usr/share/hakios18/var-template/mobile/Library/Preferences/com.apple.purplebuddy.plist
+f	644	501	501	/private/var/mobile/Library/Preferences/com.apple.springboard.plist	/usr/share/hakios18/var-template/mobile/Library/Preferences/com.apple.springboard.plist
+f	644	0	0	/private/var/msgs/bounds	/usr/share/hakios18/var-template/msgs/bounds
+f	644	0	0	/private/var/root/Library/Preferences/com.apple.threadradiodData.plist	/usr/share/hakios18/var-template/root/Library/Preferences/com.apple.threadradiodData.plist

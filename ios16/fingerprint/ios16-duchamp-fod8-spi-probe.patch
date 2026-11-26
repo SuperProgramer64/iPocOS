@@ -1,0 +1,144 @@
+--- a/bsd/dev/hakios.mitee.c
++++ b/bsd/dev/hakios.mitee.c
+@@ -7,6 +7,7 @@
+  *   kern.hakios.mitee_dst         discovered FF-A Secure Partition ID (0 until probed)
+  *   kern.hakios.fpc_probe   = 1   read-only dump of MT6368 VFP (SID 5 0x1c4d/0x1da0/0x1da1), PERI SPI1 gate, GPIO8/134, SPI1
+  *   kern.hakios.fpc_probe   = 2   temporarily powers the sensor, pulses GPIO134 and samples GPIO8
++ *   kern.hakios.fpc_probe   = 3   repeats the electrical test with stock SPI1 mux and clock
+  *   kern.hakios.fpc_irq           current GPIO8 IRQ level (-1 if not mapped yet)
+  */
+ #include <arm/machine_routines.h>
+@@ -57,6 +58,8 @@
+ #define PERI_PHYS                        0x11036000ULL
+ #define SPI1_PHYS                        0x11011000ULL
+ #define PERI_STA                         0x10u
++#define PERI_SET                         0x24u
++#define PERI_CLR                         0x28u
+ #define SPI1_GATE                        (1u << 13)
+ #define SPI_CMD                          0x18u
+ 
+@@ -69,6 +72,7 @@
+ #define FPC_IRQ_INPUT                    (1u << 0)
+ #define FPC_IRQ_SCHMITT                  (1u << 6)
+ 
++#define PIN_FPC_SPI_FIRST                50u
+ #define PIN_FPC_RST                      134u
+ #define PIN_FPC_IRQ                      8u
+ 
+@@ -463,8 +467,32 @@
+ 	gpio_set_mode(pin, mode);
+ }
+ 
++/* GPIO50–53 use mux 1 for SPI1 on duchamp. No SPI transaction is issued. */
++static bool
++fpc_spi_configure_locked(uint32_t saved[4], bool restore, bool was_gated)
++{
++	bool ok = true;
++	for (unsigned i = 0; i < 4; i++) {
++		uint32_t pin = PIN_FPC_SPI_FIRST + i;
++		uint32_t current = gpio_get_mode(pin);
++		if (!restore) {
++			saved[i] = current;
++		}
++		uint32_t desired = restore ? saved[i] : 1u;
++		if (current != desired) {
++			gpio_set_mode(pin, desired);
++			ok &= gpio_get_mode(pin) == desired;
++		}
++	}
++	bool gated = restore && was_gated;
++	if (!!(rd32(peri_base, PERI_STA) & SPI1_GATE) != gated) {
++		wr32(peri_base, gated ? PERI_SET : PERI_CLR, SPI1_GATE);
++	}
++	return ok && !!(rd32(peri_base, PERI_STA) & SPI1_GATE) == gated;
++}
++
+ static int
+-fpc_electrical_probe_locked(int vfp_en, int vsel, int vocal)
++fpc_electrical_probe_locked(int vfp_en, int vsel, int vocal, bool with_spi)
+ {
+ 	if (vfp_en < 0 || vsel < 0 || vocal < 0) {
+ 		return EIO;
+@@ -479,7 +507,9 @@
+ 		}
+ 	}
+ 
+-	uint32_t saved_pad[4];
++	uint32_t saved_pad[4], saved_spi[4];
++	bool spi_touched = false, spi_ready = false, spi_restored = false;
++	bool spi_was_gated = with_spi && (rd32(peri_base, PERI_STA) & SPI1_GATE);
+ 	uint32_t irq_mode = gpio_get_mode(PIN_FPC_IRQ), rst_mode = gpio_get_mode(PIN_FPC_RST);
+ 	uint32_t irq_mask = 1u << (PIN_FPC_IRQ % 32u), rst_mask = 1u << (PIN_FPC_RST % 32u);
+ 	uint32_t rst_bank = (PIN_FPC_RST / 32u) * 0x10u;
+@@ -513,13 +543,27 @@
+ 		    ((uint32_t)selector & MT6368_VFP_VOLT_MASK) != MT6368_VFP_VOSEL_3V3) {
+ 			error = EIO;
+ 		} else {
+-			low = gpio_in_level(PIN_FPC_IRQ);
+-			gpio_set_output(PIN_FPC_RST, true);
+-			fpc_sample_reset_irq_locked(low, &irq);
+-			gpio_set_output(PIN_FPC_RST, false);
++			if (with_spi) {
++				spi_touched = true;
++				spi_ready = fpc_spi_configure_locked(saved_spi, false, spi_was_gated);
++			}
++			if (with_spi && !spi_ready) {
++				error = EIO;
++			} else {
++				low = gpio_in_level(PIN_FPC_IRQ);
++				gpio_set_output(PIN_FPC_RST, true);
++				fpc_sample_reset_irq_locked(low, &irq);
++				gpio_set_output(PIN_FPC_RST, false);
++			}
+ 		}
+ 	}
+ 
++	if (spi_touched) {
++		spi_restored = fpc_spi_configure_locked(saved_spi, true, spi_was_gated);
++		if (!spi_restored) {
++			error = EIO;
++		}
++	}
+ 	bool disabled = hakios_mtk_spmi_write8(SID_MT6368, MT6368_VFP_EN, (uint8_t)vfp_en);
+ 	int restored = hakios_mtk_spmi_read8(SID_MT6368, MT6368_VFP_EN);
+ 	if (!disabled || restored != vfp_en) {
+@@ -538,9 +582,10 @@
+ 	fpc_restore_gpio_locked(PIN_FPC_RST, rst_mode, rst_dir, rst_val);
+ 
+ 	snprintf(fpc_info, sizeof(fpc_info),
+-	    "reset vfp=%#x->%#x->%#x 3v3_sel=%#x irq_pad_ies=%u schmitt=%u irq_low=%u high_samples=%u rising=%u final=%u error=%d",
++	    "reset vfp=%#x->%#x->%#x 3v3_sel=%#x irq_pad_ies=%u schmitt=%u irq_low=%u high_samples=%u rising=%u final=%u error=%d spi_requested=%u spi_ready=%u spi_restored=%u",
+ 	    (uint32_t)vfp_en, (uint32_t)powered, (uint32_t)restored, (uint32_t)selector,
+-	    !!pad_ies, !!pad_smt, low, irq.high, irq.rising, irq.final, error);
++	    !!pad_ies, !!pad_smt, low, irq.high, irq.rising, irq.final, error,
++	    with_spi, spi_ready, spi_restored);
+ 	return error;
+ }
+ 
+@@ -552,7 +597,7 @@
+ 	if (error || !req->newptr) {
+ 		return error;
+ 	}
+-	if (mode < 1 || mode > 2) {
++	if (mode < 1 || mode > 3) {
+ 		return EINVAL;
+ 	}
+ 
+@@ -580,7 +625,7 @@
+ 	} else {
+ 		snprintf(fpc_info, sizeof(fpc_info), "reset probe unavailable for vfp=%#x vsel=%#x vocal=%#x",
+ 		    (uint32_t)vfp_en_before, (uint32_t)vfp_vsel_before, (uint32_t)vfp_vocal_before);
+-		error = fpc_electrical_probe_locked(vfp_en_before, vfp_vsel_before, vfp_vocal_before);
++		error = fpc_electrical_probe_locked(vfp_en_before, vfp_vsel_before, vfp_vocal_before, mode == 3);
+ 	}
+ 
+ 	log_both("fpc", fpc_info);
+@@ -588,7 +633,7 @@
+ 	return error;
+ }
+ SYSCTL_PROC(_kern_hakios, OID_AUTO, fpc_probe, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, NULL, 0, fpc_probe_sysctl, "I",
+-    "FPC FOD probe: 1 read-only state, 2 temporary 3.3 V power and GPIO reset/IRQ test");
++    "FPC FOD probe: 1 read-only state, 2 temporary power and reset/IRQ, 3 with SPI1 mux and clock");
+ 
+ static int
+ fpc_info_sysctl(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)

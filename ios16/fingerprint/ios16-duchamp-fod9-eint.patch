@@ -1,0 +1,202 @@
+--- a/bsd/dev/hakios.mitee.c
++++ b/bsd/dev/hakios.mitee.c
+@@ -8,6 +8,7 @@
+  *   kern.hakios.fpc_probe   = 1   read-only dump of MT6368 VFP (SID 5 0x1c4d/0x1da0/0x1da1), PERI SPI1 gate, GPIO8/134, SPI1
+  *   kern.hakios.fpc_probe   = 2   temporarily powers the sensor, pulses GPIO134 and samples GPIO8
+  *   kern.hakios.fpc_probe   = 3   repeats the electrical test with stock SPI1 mux and clock
++ *   kern.hakios.fpc_probe   = 4   repeats mode 3 with a masked, hardware-latched EINT8
+  *   kern.hakios.fpc_irq           current GPIO8 IRQ level (-1 if not mapped yet)
+  */
+ #include <arm/machine_routines.h>
+@@ -71,6 +72,22 @@
+ #define IOCFG_FPC_SMT                    0xe0u
+ #define FPC_IRQ_INPUT                    (1u << 0)
+ #define FPC_IRQ_SCHMITT                  (1u << 6)
++
++/* MT6897 mediatek,pins maps GPIO8 to EINT instance 2 (west), local bit 0. */
++#define FPC_EINT_PHYS                    0x11e90000ULL
++#define FPC_EINT_BIT                     1u
++#define FPC_EINT_ACK                     0x040u
++#define FPC_EINT_MASK                    0x080u
++#define FPC_EINT_SENS                    0x140u
++#define FPC_EINT_SENS_SET                0x180u
++#define FPC_EINT_SENS_CLR                0x1c0u
++#define FPC_EINT_SOFT                    0x200u
++#define FPC_EINT_POL                     0x300u
++#define FPC_EINT_POL_SET                 0x340u
++#define FPC_EINT_POL_CLR                 0x380u
++#define FPC_EINT_DOM_EN                  0x400u
++#define FPC_EINT_DEBOUNCE                0x500u
++#define FPC_EINT_RAW                     0xa00u
+ 
+ #define PIN_FPC_SPI_FIRST                50u
+ #define PIN_FPC_RST                      134u
+@@ -90,7 +107,7 @@
+ 
+ static char mitee_info[512] = "not probed (write 1 to kern.hakios.mitee_probe)";
+ static char fpc_info[512] = "not probed (write 1 or 2 to kern.hakios.fpc_probe)";
+-static vm_offset_t gpio_base, peri_base, spi1_base, fpc_iocfg_base, mitee_shm_va;
++static vm_offset_t gpio_base, peri_base, spi1_base, fpc_iocfg_base, fpc_eint_base, mitee_shm_va;
+ 
+ static uint32_t mitee_ffa_ver, mitee_src_id, mitee_dst_id, mitee_shm_cache;
+ static uint32_t mitee_api_maj, mitee_api_min, mitee_os_maj, mitee_os_min, mitee_os_sha1, mitee_rpc_params;
+@@ -489,11 +506,78 @@
+ 		wr32(peri_base, gated ? PERI_SET : PERI_CLR, SPI1_GATE);
+ 	}
+ 	return ok && !!(rd32(peri_base, PERI_STA) & SPI1_GATE) == gated;
++}
++
++struct fpc_eint_probe {
++	bool touched;
++	uint32_t domain, sensitivity, polarity;
++};
++
++static bool
++fpc_eint_pending_locked(void)
++{
++	return (rd32(fpc_eint_base, FPC_EINT_RAW) & FPC_EINT_BIT) != 0;
+ }
+ 
+ static int
+-fpc_electrical_probe_locked(int vfp_en, int vsel, int vocal, bool with_spi)
++fpc_eint_arm_locked(struct fpc_eint_probe *state)
++{
++	if (!fpc_eint_base) {
++		fpc_eint_base = ml_io_map(FPC_EINT_PHYS, 0x1000);
++		if (!fpc_eint_base) {
++			return ENXIO;
++		}
++	}
++
++	/* Leave active lines, pending events, and configured debounce untouched. */
++	if (!(rd32(fpc_eint_base, FPC_EINT_MASK) & FPC_EINT_BIT) ||
++	    (rd32(fpc_eint_base, FPC_EINT_SOFT) & FPC_EINT_BIT) ||
++	    (rd32(fpc_eint_base, FPC_EINT_DEBOUNCE) & FPC_EINT_BIT) ||
++	    fpc_eint_pending_locked()) {
++		return EBUSY;
++	}
++
++	uint32_t domain = rd32(fpc_eint_base, FPC_EINT_DOM_EN);
++	state->domain = domain & FPC_EINT_BIT;
++	state->sensitivity = rd32(fpc_eint_base, FPC_EINT_SENS) & FPC_EINT_BIT;
++	state->polarity = rd32(fpc_eint_base, FPC_EINT_POL) & FPC_EINT_BIT;
++	state->touched = true;
++	wr32(fpc_eint_base, FPC_EINT_POL_SET, FPC_EINT_BIT);
++	wr32(fpc_eint_base, FPC_EINT_SENS_CLR, FPC_EINT_BIT);
++	if (!state->domain) {
++		wr32(fpc_eint_base, FPC_EINT_DOM_EN, domain | FPC_EINT_BIT);
++	}
++	bool applied = (rd32(fpc_eint_base, FPC_EINT_DOM_EN) & FPC_EINT_BIT) &&
++	    (rd32(fpc_eint_base, FPC_EINT_POL) & FPC_EINT_BIT) &&
++	    !(rd32(fpc_eint_base, FPC_EINT_SENS) & FPC_EINT_BIT);
++	return applied && !fpc_eint_pending_locked() ? 0 : EIO;
++}
++
++static bool
++fpc_eint_restore_locked(const struct fpc_eint_probe *state)
+ {
++	if (!state->touched) {
++		return true;
++	}
++	if (fpc_eint_pending_locked()) {
++		wr32(fpc_eint_base, FPC_EINT_ACK, FPC_EINT_BIT);
++	}
++	uint32_t domain = rd32(fpc_eint_base, FPC_EINT_DOM_EN);
++	if ((domain & FPC_EINT_BIT) != state->domain) {
++		wr32(fpc_eint_base, FPC_EINT_DOM_EN, (domain & ~FPC_EINT_BIT) | state->domain);
++	}
++	wr32(fpc_eint_base, state->sensitivity ? FPC_EINT_SENS_SET : FPC_EINT_SENS_CLR, FPC_EINT_BIT);
++	wr32(fpc_eint_base, state->polarity ? FPC_EINT_POL_SET : FPC_EINT_POL_CLR, FPC_EINT_BIT);
++	return (rd32(fpc_eint_base, FPC_EINT_DOM_EN) & FPC_EINT_BIT) == state->domain &&
++	    (rd32(fpc_eint_base, FPC_EINT_SENS) & FPC_EINT_BIT) == state->sensitivity &&
++	    (rd32(fpc_eint_base, FPC_EINT_POL) & FPC_EINT_BIT) == state->polarity &&
++	    (rd32(fpc_eint_base, FPC_EINT_MASK) & FPC_EINT_BIT) &&
++	    !fpc_eint_pending_locked();
++}
++
++static int
++fpc_electrical_probe_locked(int vfp_en, int vsel, int vocal, bool with_spi, bool with_latch)
++{
+ 	if (vfp_en < 0 || vsel < 0 || vocal < 0) {
+ 		return EIO;
+ 	}
+@@ -519,6 +603,8 @@
+ 	bool rst_val = (rd32(gpio_base, 0x100u + rst_bank) & rst_mask) != 0;
+ 	uint32_t low = 0, pad_ies, pad_smt;
+ 	struct fpc_irq_samples irq = {0};
++	struct fpc_eint_probe eint = {0};
++	int latched = -1, eint_error = 0;
+ 	int error = 0, powered = -1, selector = -1;
+ 
+ 	gpio_set_input(PIN_FPC_IRQ);
+@@ -551,13 +637,27 @@
+ 				error = EIO;
+ 			} else {
+ 				low = gpio_in_level(PIN_FPC_IRQ);
+-				gpio_set_output(PIN_FPC_RST, true);
+-				fpc_sample_reset_irq_locked(low, &irq);
+-				gpio_set_output(PIN_FPC_RST, false);
++				if (with_latch) {
++					eint_error = low ? EBUSY : fpc_eint_arm_locked(&eint);
++				}
++				if (!eint_error) {
++					gpio_set_output(PIN_FPC_RST, true);
++					fpc_sample_reset_irq_locked(low, &irq);
++					if (with_latch) {
++						latched = fpc_eint_pending_locked();
++					}
++					gpio_set_output(PIN_FPC_RST, false);
++				} else {
++					error = eint_error;
++				}
+ 			}
+ 		}
+ 	}
+ 
++	bool eint_restored = fpc_eint_restore_locked(&eint);
++	if (!eint_restored) {
++		error = EIO;
++	}
+ 	if (spi_touched) {
+ 		spi_restored = fpc_spi_configure_locked(saved_spi, true, spi_was_gated);
+ 		if (!spi_restored) {
+@@ -582,10 +682,10 @@
+ 	fpc_restore_gpio_locked(PIN_FPC_RST, rst_mode, rst_dir, rst_val);
+ 
+ 	snprintf(fpc_info, sizeof(fpc_info),
+-	    "reset vfp=%#x->%#x->%#x 3v3_sel=%#x irq_pad_ies=%u schmitt=%u irq_low=%u high_samples=%u rising=%u final=%u error=%d spi_requested=%u spi_ready=%u spi_restored=%u",
++	    "reset vfp=%#x->%#x->%#x 3v3_sel=%#x irq_pad_ies=%u schmitt=%u irq_low=%u high_samples=%u rising=%u final=%u error=%d spi_requested=%u spi_ready=%u spi_restored=%u eint_requested=%u eint_latched=%d eint_error=%d eint_restored=%u",
+ 	    (uint32_t)vfp_en, (uint32_t)powered, (uint32_t)restored, (uint32_t)selector,
+ 	    !!pad_ies, !!pad_smt, low, irq.high, irq.rising, irq.final, error,
+-	    with_spi, spi_ready, spi_restored);
++	    with_spi, spi_ready, spi_restored, with_latch, latched, eint_error, eint_restored);
+ 	return error;
+ }
+ 
+@@ -597,7 +697,7 @@
+ 	if (error || !req->newptr) {
+ 		return error;
+ 	}
+-	if (mode < 1 || mode > 3) {
++	if (mode < 1 || mode > 4) {
+ 		return EINVAL;
+ 	}
+ 
+@@ -625,7 +725,7 @@
+ 	} else {
+ 		snprintf(fpc_info, sizeof(fpc_info), "reset probe unavailable for vfp=%#x vsel=%#x vocal=%#x",
+ 		    (uint32_t)vfp_en_before, (uint32_t)vfp_vsel_before, (uint32_t)vfp_vocal_before);
+-		error = fpc_electrical_probe_locked(vfp_en_before, vfp_vsel_before, vfp_vocal_before, mode == 3);
++		error = fpc_electrical_probe_locked(vfp_en_before, vfp_vsel_before, vfp_vocal_before, mode >= 3, mode == 4);
+ 	}
+ 
+ 	log_both("fpc", fpc_info);
+@@ -633,7 +733,7 @@
+ 	return error;
+ }
+ SYSCTL_PROC(_kern_hakios, OID_AUTO, fpc_probe, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, NULL, 0, fpc_probe_sysctl, "I",
+-    "FPC FOD probe: 1 read-only state, 2 temporary power and reset/IRQ, 3 with SPI1 mux and clock");
++    "FPC FOD probe: 1 read-only state, 2 temporary power and reset/IRQ, 3 with SPI1, 4 with masked EINT8");
+ 
+ static int
+ fpc_info_sysctl(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)

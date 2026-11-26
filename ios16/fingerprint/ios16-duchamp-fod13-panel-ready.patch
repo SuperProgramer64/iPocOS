@@ -1,0 +1,90 @@
+--- a/bsd/dev/hakios.mtkbacklight.c
++++ b/bsd/dev/hakios.mtkbacklight.c
+@@ -24,6 +24,7 @@
+ #include <kern/locks.h>
+ #include <kern/thread_call.h>
+ #include <libkern/libkern.h>
++#include <mach/mach_time.h>
+ #include <mach/mach_types.h>
+ #include <pexpert/pexpert.h>
+ #include <sys/errno.h>
+@@ -195,7 +196,10 @@
+ static uint32_t panel_sleeps, panel_wakes, panel_failures;
+ static int video_paused;
+ static uint32_t video_mode, video_stops, video_starts, video_failures;
++/* The n11a panel waits four frames at 120 Hz before LOCAL_HBM_UI_READY. */
++#define UDFPS_SETTLE_MS 34u
+ static int udfps_arm, udfps_gir, udfps_lit;
++static uint64_t udfps_ready_at, udfps_off_at;
+ static thread_call_t udfps_off_call;
+ static int udfps_off_locked(void);
+ 
+@@ -491,6 +495,7 @@
+ {
+ 	int off_error = 0;
+ 
++	udfps_ready_at = 0;
+ 	if (mapped() && !panel_asleep && !video_paused && (rd(DSI_MODE_CTRL) & 3) &&
+ 	    (rd(DSI_START) & 1) && !(rd(DSI_CON_CTRL) & DSI_DUAL_EN)) {
+ 		off_error = udfps_send_packet(udfps_light_off_cmd, sizeof(udfps_light_off_cmd));
+@@ -505,6 +510,7 @@
+ 		thread_call_cancel(udfps_off_call);
+ 	}
+ 	__atomic_store_n(&udfps_lit, 0, __ATOMIC_RELAXED);
++	udfps_off_at = 0;
+ 	return 0;
+ }
+ 
+@@ -568,15 +574,17 @@
+ 			return ENOMEM;
+ 		}
+ 	}
+-	uint64_t deadline;
+-	clock_interval_to_deadline(5000, NSEC_PER_MSEC, &deadline);
+-	thread_call_enter_delayed(udfps_off_call, deadline);
++	udfps_ready_at = 0;
++	clock_interval_to_deadline(5000, NSEC_PER_MSEC, &udfps_off_at);
++	thread_call_enter_delayed(udfps_off_call, udfps_off_at);
+ 
+ 	int err = udfps_send_packet(cmd, sizeof(cmd));
+ 	/* A timeout can mean the panel received the packet without a completion event. */
+ 	__atomic_store_n(&udfps_lit, mode, __ATOMIC_RELAXED);
+ 	if (err) {
+ 		(void)udfps_off_locked();
++	} else {
++		clock_interval_to_deadline(UDFPS_SETTLE_MS, NSEC_PER_MSEC, &udfps_ready_at);
+ 	}
+ 	return err;
+ }
+@@ -601,9 +609,31 @@
+ hakios_udfps_is_lit(void)
+ {
+ 	return __atomic_load_n(&udfps_lit, __ATOMIC_RELAXED);
++}
++
++/* Caller holds backlight_lock. This state describes the panel only. */
++static bool
++udfps_ready_locked(void)
++{
++	if (!udfps_ready_at || display_dark || panel_asleep || video_paused) {
++		return false;
++	}
++	uint64_t now = mach_absolute_time();
++	return now >= udfps_ready_at && now < udfps_off_at;
+ }
+ 
+ static int
++udfps_panel_ready_sysctl(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)
++{
++	lck_mtx_lock(&backlight_lock);
++	int ready = udfps_ready_locked();
++	lck_mtx_unlock(&backlight_lock);
++	return SYSCTL_OUT(req, &ready, sizeof(ready));
++}
++SYSCTL_PROC(_kern_hakios, OID_AUTO, udfps_panel_ready, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, udfps_panel_ready_sysctl, "I",
++    "local HBM passed panel settle time and the request remains active");
++
++static int
+ udfps_light_sysctl(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)
+ {
+ 	int mode = __atomic_load_n(&udfps_lit, __ATOMIC_RELAXED);
