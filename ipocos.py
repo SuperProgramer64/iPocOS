@@ -35,16 +35,27 @@ def require(condition, message):
 
 def input_path(value):
     value = value.strip()
-    require(bool(value), "Falta la ruta.")
+    require(bool(value), "Enter a path.")
     if value[0] in ("'", '"') or "\\ " in value:
         parts = shlex.split(value)
-        require(len(parts) == 1, "Introduce una única ruta.")
+        require(len(parts) == 1, "Enter a single path.")
         value = parts[0]
     return Path(value).expanduser()
 
 
 def ask_path(label):
     return input_path(input(f"{label}\n> ")).resolve()
+
+
+def optional_image(label):
+    value = input(f"{label}\n> ").strip()
+    if not value:
+        return None
+    path = input_path(value).resolve()
+    expected = input("SHA-256 from the release's SHA256SUMS file\n> ").strip().lower()
+    require(re.fullmatch(r"[0-9a-f]{64}", expected) and measure(path)[0] == expected,
+            "The image does not match the expected SHA-256.")
+    return path, expected
 
 
 def read_json(path):
@@ -67,11 +78,11 @@ def measure(path, expected=None, hfs=False):
     with open_image(path) as image:
         while chunk := image.read(CHUNK):
             if hfs and size == 0:
-                require(chunk[1024:1026] in (b"H+", b"HX"), "Data debe ser una imagen HFS+.")
+                require(chunk[1024:1026] in (b"H+", b"HX"), "Data must be an HFS+ image.")
             size += len(chunk)
-            require(expected is None or size <= expected, f"Imagen demasiado grande: {path.name}")
+            require(expected is None or size <= expected, f"Image is too large: {path.name}")
             sha.update(chunk)
-    require(size > 0 and (expected is None or size == expected), f"Tamaño incorrecto: {path.name}")
+    require(size > 0 and (expected is None or size == expected), f"Unexpected image size: {path.name}")
     return sha.hexdigest(), size
 
 
@@ -84,21 +95,21 @@ def validate_ranges(stage, capacity):
     end = BLOCK
     for offset, size in pairs:
         require(end <= offset and size > 0 and offset % BLOCK == size % BLOCK == 0
-                and offset + size <= capacity, "Rangos de iOS inválidos o superpuestos.")
+                and offset + size <= capacity, "Invalid or overlapping iOS ranges.")
         end = offset + size
-    require(stage["data_marker_offset_bytes"] == end - BLOCK, "Marcador de Data fuera de su sector final.")
+    require(stage["data_marker_offset_bytes"] == end - BLOCK, "The Data marker must be in the final sector.")
     return pairs
 
 
 def boot_content(path):
-    require(path.stat().st_size == BOOT_BYTES, "boot debe medir 64 MiB.")
+    require(path.stat().st_size == BOOT_BYTES, "The boot image must be 64 MiB.")
     with path.open("rb") as image:
         header = image.read(BLOCK)
         kernel, ramdisk = struct.unpack_from("<II", header, 8)
         end = BLOCK + kernel
         require(header[:8] == b"ANDROID!" and struct.unpack_from("<I", header, 40)[0] == 4
                 and not ramdisk and 0 < kernel and end <= BOOT_BYTES - BLOCK,
-                "Se requiere una imagen boot v4 compatible.")
+                "A compatible boot v4 image is required.")
         contents = image.read(kernel)
         image.seek(-64, os.SEEK_END)
         footer = image.read(64)
@@ -106,7 +117,7 @@ def boot_content(path):
     if signed:
         _, major, _, original, offset, size = struct.unpack_from(">4sIIQQQ", footer)
         require(major == 1 and end <= original <= offset and size > 0
-                and offset + size <= BOOT_BYTES - 64, "Pie AVB fuera de rango o imagen truncada.")
+                and offset + size <= BOOT_BYTES - 64, "The AVB footer or boot image length is invalid.")
     return header, contents, signed
 
 
@@ -121,27 +132,27 @@ class Recovery:
         return self.run("shell", "-T", command, timeout=timeout).decode().strip()
 
     def node(self, name):
-        require(name in ("userdata", "hakios16", "boot_b"), "Partición desconocida.")
+        require(name in ("userdata", "hakios16", "boot_b"), "Unknown partition.")
         target = self.shell(f"readlink -f /dev/block/by-name/{name}")
-        require(re.fullmatch(r"/dev/block/sd[a-z]+[0-9]+", target), f"Nodo inválido para {name}.")
-        require(self.shell(f"test -b {target} && echo yes") == "yes", f"Falta la partición {name}.")
+        require(re.fullmatch(r"/dev/block/sd[a-z]+[0-9]+", target), f"Invalid block device for {name}.")
+        require(self.shell(f"test -b {target} && echo yes") == "yes", f"Missing partition {name}.")
         return target
 
     def identify(self):
-        require(self.run("get-state").strip() == b"recovery", "El dispositivo debe estar en Recovery.")
-        require(self.shell("getprop ro.product.device") == "duchamp", "Se requiere POCO X6 Pro (duchamp).")
-        require(self.shell("id -u") == "0", "Recovery debe ofrecer ADB con permisos de root.")
+        require(self.run("get-state").strip() == b"recovery", "The device must be in Recovery.")
+        require(self.shell("getprop ro.product.device") == "duchamp", "A POCO X6 Pro (duchamp) is required.")
+        require(self.shell("id -u") == "0", "Recovery must provide root ADB access.")
         self.userdata = self.node("userdata")
         self.disk = self.userdata.rstrip("0123456789")
         block_dir = f"/sys/class/block/{Path(self.disk).name}"
         require(int(self.shell(f"cat {block_dir}/queue/logical_block_size")) == BLOCK,
-                "Solo se admite UFS con sectores lógicos de 4096 bytes.")
+                "This profile requires UFS with 4096-byte logical sectors.")
         self.blocks = int(self.shell(f"blockdev --getsize64 {self.disk}")) // BLOCK
 
     def read(self, node, offset, length):
-        require(offset % BLOCK == length % BLOCK == 0, "Lectura desalineada.")
+        require(offset % BLOCK == length % BLOCK == 0, "Unaligned read.")
         data = self.run("exec-out", f"dd if={node} bs={BLOCK} skip={offset//BLOCK} count={length//BLOCK} 2>/dev/null")
-        require(len(data) == length, "Lectura incompleta desde Recovery.")
+        require(len(data) == length, "Incomplete read from Recovery.")
         return data
 
     def snapshot(self):
@@ -149,14 +160,14 @@ class Recovery:
         backup = self.read(self.disk, (self.blocks - 1) * BLOCK, BLOCK)
         first, last = gpt.parse_header(primary), gpt.parse_header(backup)
         require(first[:2] == (1, self.blocks - 1) and last[:2] == (self.blocks - 1, 1),
-                "Cabeceras GPT en posiciones inesperadas.")
+                "GPT headers are at unexpected locations.")
         result = {"primary-header": primary, "backup-header": backup}
         for name, header in (("primary-table", first), ("backup-table", last)):
             lba, count, entry, crc = header[5:]
             size = count * entry
-            require(0 < size <= 1 << 20 and 0 < lba < self.blocks, "Tabla GPT fuera de rango.")
+            require(0 < size <= 1 << 20 and 0 < lba < self.blocks, "GPT table is out of range.")
             blob = self.read(self.disk, lba * BLOCK, ((size + BLOCK - 1) // BLOCK) * BLOCK)
-            require(zlib.crc32(blob[:size]) == crc, "CRC de tabla GPT incorrecto.")
+            require(zlib.crc32(blob[:size]) == crc, "GPT table CRC mismatch.")
             result[name] = blob
         return result
 
@@ -170,23 +181,23 @@ class Recovery:
         mounts = self.shell("cat /proc/self/mountinfo").splitlines()
         mountpoints = {"/data", "/sdcard", "/metadata"} if data else set()
         require(not any(row.split()[2] == device or row.split()[4] in mountpoints
-                        for row in mounts), f"Hay sistemas de archivos montados en {label}.")
+                        for row in mounts), f"Mounted filesystems found on {label}.")
         require(not self.shell(f"ls -A /sys/class/block/{label}/holders"),
-                f"{label} tiene usuarios de bloques activos.")
+                f"{label} has active block device users.")
 
     def range_sha(self, node, offset, size):
-        require(offset % BLOCK == size % BLOCK == 0, "Rango de verificación desalineado.")
+        require(offset % BLOCK == size % BLOCK == 0, "Unaligned verification range.")
         line = self.shell(f"set -o pipefail; dd if={node} bs=4M iflag=skip_bytes,count_bytes "
                           f"skip={offset} count={size} status=none | sha256sum", timeout=7200)
         digest = line.split()[0]
-        require(re.fullmatch(r"[0-9a-f]{64}", digest), "SHA-256 de Recovery inválido.")
+        require(re.fullmatch(r"[0-9a-f]{64}", digest), "Invalid SHA-256 from Recovery.")
         return digest
 
     def write(self, path, node, offset, size, digest):
-        require(offset % BLOCK == size % BLOCK == 0, "Escritura desalineada.")
+        require(offset % BLOCK == size % BLOCK == 0, "Unaligned write.")
         require(0 <= offset < offset + size <= int(self.shell(f"blockdev --getsize64 {node}")),
-                "Escritura fuera de la partición.")
-        print(f"Escribiendo {path.name} y leyendo SHA-256…", flush=True)
+                "Write extends beyond its partition.")
+        print(f"Writing {path.name} and verifying SHA-256…", flush=True)
         command = (f"dd of={node} bs=4M iflag=count_bytes count={size} "
                    f"oflag=seek_bytes seek={offset} conv=notrunc,fsync")
         incoming = hashlib.sha256()
@@ -197,19 +208,19 @@ class Recovery:
                 left = size
                 while left:
                     chunk = source.read(min(CHUNK, left))
-                    require(bool(chunk), f"Imagen incompleta: {path.name}")
+                    require(bool(chunk), f"Incomplete image: {path.name}")
                     incoming.update(chunk)
                     written = process.stdin.write(chunk)
-                    require(written == len(chunk), "Escritura incompleta por USB.")
+                    require(written == len(chunk), "Incomplete USB write.")
                     left -= len(chunk)
                 require(not source.read(1) and incoming.hexdigest() == digest,
-                        f"La imagen cambió: {path.name}")
+                        f"Image contents changed: {path.name}")
                 process.stdin.close()
-                require(process.wait(timeout=120) == 0, "Falló ADB al escribir.")
+                require(process.wait(timeout=120) == 0, "ADB failed during the write.")
             except BaseException:
                 process.kill()
                 raise
-        require(self.range_sha(node, offset, size) == digest, f"Falló la lectura de {path.name}.")
+        require(self.range_sha(node, offset, size) == digest, f"Readback verification failed for {path.name}.")
 
 
 def gpt_files(folder):
@@ -219,7 +230,7 @@ def gpt_files(folder):
 def snapshot_and_plan(device, work):
     device.identify()
     origin = work / "gpt-original"
-    require(not origin.exists(), "Ya hay respaldo GPT en esta carpeta. Utiliza una carpeta nueva.")
+    require(not origin.exists(), "This directory already contains a GPT backup. Use a new directory.")
     data = device.snapshot()
     mbr = device.read(device.disk, 0, BLOCK)
     origin.mkdir()
@@ -231,43 +242,48 @@ def snapshot_and_plan(device, work):
 
 
 def build_images(work):
-    boot = ask_path("Arrastra el paquete de arranque de iOS 16 (bin).")
-    system = ask_path("Arrastra el System APFS de iOS 16.")
-    data = ask_path("Arrastra el Data HFS+ de iOS 16 (raw o .gz).")
-    stock_a = ask_path("Arrastra el boot_a stock de 64 MiB usado como plantilla.")
-    stock_b = ask_path("Arrastra el boot_b original de 64 MiB de tu ROM del slot B.")
-    sprite = ask_path("Arrastra tu sprite RGBA de 448 × 236.")
-    check = input("SHA-256 de boot_b original obtenido de una copia o fuente de confianza\n> ").strip().lower()
-    require(measure(stock_b, BOOT_BYTES)[0] == check, "El SHA-256 de boot_b original no coincide.")
+    template = optional_image("Drop ipocos-dualboot-selector.img here, or press Enter to build from source.")
+    boot = ask_path("Drop your compatible iOS 16 boot payload (.bin).")
+    boot_check = input("SHA-256 of your local port payload. Press Enter for the archived build's hash.\n> ").strip().lower()
+    system = ask_path("Drop the iOS 16 System APFS.")
+    data = ask_path("Drop the iOS 16 Data HFS+ (raw or .gz).")
+    stock_b = ask_path("Drop the original 64 MiB boot_b from your slot B Android ROM.")
+    check = input("Original boot_b SHA-256 from a trusted backup or source\n> ").strip().lower()
+    require(measure(stock_b, BOOT_BYTES)[0] == check, "Original boot_b SHA-256 mismatch.")
     _, _, signed = boot_content(stock_b)
     images = work / "imagenes"
     stage_dir = work / "ios16-stage"
-    subprocess.run([sys.executable, str(SELECTOR / "prepare-ios16-volume.py"),
-                    str(work / "gpt-propuesto/layout.json"), str(boot), str(system), str(stage_dir)],
-                   check=True)
+    stage_command = [sys.executable, str(SELECTOR / "prepare-ios16-volume.py"),
+                     str(work / "gpt-propuesto/layout.json"), str(boot), str(system), str(stage_dir)]
+    if boot_check:
+        stage_command.extend(["--payload-sha256", boot_check])
+    subprocess.run(stage_command, check=True)
     stage = read_json(stage_dir / "ios16-selector-stage.json")
     capacity = (stage["partition_last_lba"] - stage["partition_first_lba"] + 1) * BLOCK
     validate_ranges(stage, capacity)
-    print("Verificando por completo System y Data. Data puede tardar varios minutos.", flush=True)
+    print("Verifying all of System and Data. Data verification may take several minutes.", flush=True)
     system_sha, _ = measure(system, stage["system_size_bytes"])
     data_sha, _ = measure(data, stage["data_size_bytes"], hfs=True)
-    env = {**os.environ, "IPOCOS_WORKSPACE": str(ROOT), "IPOCOS_STAGE_DIR": str(stage_dir),
-           "IPOCOS_STOCK_BOOT": str(stock_a), "IPOCOS_SPRITE": str(sprite),
-           "IPOCOS_OUTPUT_DIR": str(images)}
-    subprocess.run([sys.executable, str(SELECTOR / "build-splash.py"), "--slot-a"], env=env, check=True)
-    template = read_json(images / "ipocos-paced-hashes.json")["boot_a"]
+    images.mkdir(exist_ok=True)
+    if template is None:
+        env = {**os.environ, "IPOCOS_WORKSPACE": str(ROOT), "IPOCOS_OUTPUT_DIR": str(images)}
+        subprocess.run([sys.executable, str(SELECTOR / "build-splash.py"), "--portable-template"],
+                       env=env, check=True)
+        path = images / "ipocos-dualboot-selector.img"
+        template = path, measure(path)[0]
+    path, template_sha = template
     dest = images / "boot_b-candidato.img"
-    subprocess.run([sys.executable, str(SELECTOR / "patch-boot.py"), str(stock_b),
-                    template["path"], str(dest), "--stock-sha256", check,
-                    "--template-sha256", template["sha256"], "--target-slot", "b"], check=True)
+    subprocess.run([sys.executable, str(SELECTOR / "portable_boot.py"), str(path),
+                    str(stock_b), str(stage_dir), str(dest), "--stock-sha256", check,
+                    "--template-sha256", template_sha], check=True)
     save_json(work / "inputs.json", {
         "system": str(system), "system_sha": system_sha, "data": str(data), "data_sha": data_sha,
         "stock_b_sha": check, "avb_required": signed, "stage_sha": stage["sha256"],
         "candidate": str(dest), "candidate_sha": measure(dest, BOOT_BYTES)[0],
     })
-    print(f"Candidato boot_b: {dest}")
+    print(f"Candidate boot_b: {dest}")
     if signed:
-        print("Firma el candidato con la cadena AVB legítima de tu ROM y comprueba la firma antes de instalar.")
+        print("Sign the candidate with your ROM's trusted AVB chain and verify the signature before installing.")
 
 
 def prepared(work):
@@ -277,12 +293,12 @@ def prepared(work):
     stage = read_json(stage_path / "ios16-selector-stage.json")
     part = layout["ios"]
     require(stage["partition"] == "hakios16" and stage["partition_first_lba"] == part["first_lba"]
-            and stage["partition_last_lba"] == part["last_lba"], "El mapa de iOS no corresponde al GPT.")
+            and stage["partition_last_lba"] == part["last_lba"], "The iOS map does not match the GPT.")
     ranges = validate_ranges(stage, part["bytes"])
     payload = stage_path / "ios16-protected.bin"
     marker = stage_path / "ios16-data-marker.bin"
     require(measure(payload, stage["size"])[0] == stage["sha256"] == inputs["stage_sha"],
-            "Cambió el paquete usado para construir el selector.")
+            "The iOS payload used to build the selector has changed.")
     rows = [(payload, *ranges[0], stage["sha256"]),
             (Path(inputs["system"]), *ranges[1], inputs["system_sha"]),
             (Path(inputs["data"]), *ranges[2], inputs["data_sha"]),
@@ -293,28 +309,28 @@ def prepared(work):
 def select_boot(work):
     inputs = read_json(work / "inputs.json")
     candidate = Path(inputs["candidate"])
-    require(measure(candidate, BOOT_BYTES)[0] == inputs["candidate_sha"], "Cambió el boot_b candidato.")
+    require(measure(candidate, BOOT_BYTES)[0] == inputs["candidate_sha"], "The candidate boot_b has changed.")
     record = work / "boot-b-final.json"
     previous = read_json(record) if record.is_file() else None
     if previous:
         final = Path(previous["path"])
     elif inputs["avb_required"]:
-        final = ask_path("Arrastra el boot_b final firmado y verifica antes su firma con la clave pública de tu ROM.")
+        final = ask_path("Drop the signed boot_b after checking it with your ROM's public key.")
     else:
         final = candidate
     candidate_header, candidate_kernel, _ = boot_content(candidate)
     final_header, final_kernel, signed = boot_content(final)
     require(final_header == candidate_header and final_kernel == candidate_kernel,
-            "El boot_b final difiere del selector compilado.")
-    require(not inputs["avb_required"] or signed, "Tu ROM requiere una imagen AVB firmada.")
+            "The final boot_b differs from the generated selector.")
+    require(not inputs["avb_required"] or signed, "Your ROM requires an AVB-signed image.")
     digest = measure(final, BOOT_BYTES)[0]
     if previous:
-        require(digest == previous["sha256"], "Cambió el boot_b final desde el preflight.")
+        require(digest == previous["sha256"], "The final boot_b has changed since the initial checks.")
     else:
         if signed:
-            key = ask_path("Arrastra el PEM con la clave pública de verificación AVB de tu ROM.")
+            key = ask_path("Drop your ROM's public AVB verification key (PEM).")
             avbtool = os.environ.get("AVBTOOL") or shutil.which("avbtool")
-            require(avbtool, "Instala avbtool o indica la ruta con AVBTOOL.")
+            require(avbtool, "Install avbtool or set AVBTOOL to its path.")
             command = [sys.executable, avbtool] if avbtool.endswith(".py") else [avbtool]
             with tempfile.TemporaryDirectory(prefix="ipocos-avb-") as temp:
                 named = Path(temp) / "boot.img"
@@ -325,12 +341,12 @@ def select_boot(work):
 
 
 def confirm(phrase):
-    require(input(f"Escribe {phrase} para continuar\n> ") == phrase, "Operación cancelada.")
+    require(input(f"Type {phrase} to continue\n> ") == phrase, "Operation canceled.")
 
 
 def check_plan(device, work, folder):
     device.identify()
-    require(device.snapshot() == gpt_files(work / folder), "El GPT del teléfono no coincide con la sesión.")
+    require(device.snapshot() == gpt_files(work / folder), "The phone's GPT differs from the saved working copy.")
 
 
 def load_layout(work):
@@ -338,7 +354,7 @@ def load_layout(work):
     expected, table, primary, backup = gpt.prepare(work / "gpt-original")
     require(read_json(proposal / "layout.json") == expected and gpt_files(proposal) == {
         "backup-table": table, "primary-table": table, "primary-header": primary, "backup-header": backup,
-    }, "La propuesta cambió desde su creación.")
+    }, "The proposed GPT has changed since it was created.")
     return expected
 
 
@@ -347,19 +363,19 @@ def change_gpt(device, work, restore=False):
     proposal = work / "gpt-propuesto"
     layout, inputs, _ = prepared(work)
     require(not (work / "formato-iniciado").exists(),
-            "El formato ya se inició. Restaurar solo GPT ya no recupera el Android original.")
+            "Formatting has started. Restoring the GPT alone can no longer recover Android data.")
     start, target = (proposal, original) if restore else (original, proposal)
     check_plan(device, work, start.name)
     if not restore:
-        require(device.shell("command -v twrp") != "", "Se requiere Recovery con CLI twrp.")
+        require(device.shell("command -v twrp") != "", "Recovery must provide the twrp command-line tool.")
         boot_node = device.node("boot_b")
         require(int(device.shell(f"blockdev --getsize64 {boot_node}")) == BOOT_BYTES
                 and device.range_sha(boot_node, 0, BOOT_BYTES) == inputs["stock_b_sha"],
-                "El boot_b actual debe coincidir con la copia original de tu ROM.")
+                "The current boot_b must match the original ROM backup.")
         select_boot(work)
-        print("Este cambio reduce Android a la mitad. El flujo de instalación limpia borra Android.")
-        print("Guarda antes tus datos Android y conserva acceso independiente a Recovery.")
-    confirm("RESTAURAR GPT" if restore else "APLICAR GPT Y BORRAR ANDROID")
+        print("This change halves Android storage. The clean install erases your Android data.")
+        print("Back up your Android data and keep an independent route to Recovery.")
+    confirm("RESTORE GPT" if restore else "APPLY GPT AND WIPE ANDROID")
     device.unmount_data()
 
     def write_copy(folder, name):
@@ -370,17 +386,17 @@ def change_gpt(device, work, restore=False):
     try:
         for name in GPT_ORDER:
             write_copy(target, name)
-        require(device.snapshot() == gpt_files(target), "Verificación de GPT fallida.")
+        require(device.snapshot() == gpt_files(target), "GPT verification failed.")
     except (Exception, KeyboardInterrupt):
-        print("La escritura falló. Intentando restaurar las dos tablas anteriores.", file=sys.stderr)
+        print("The write failed. Attempting to restore both previous GPT copies.", file=sys.stderr)
         try:
             for name in GPT_ORDER:
                 write_copy(start, name)
-            require(device.snapshot() == gpt_files(start), "La restauración de GPT requiere revisión.")
+            require(device.snapshot() == gpt_files(start), "GPT restoration requires inspection.")
         except Exception as error:
-            raise RuntimeError(f"GPT en estado incierto. Conserva los respaldos y no reinicies: {error}") from error
+            raise RuntimeError(f"GPT state is uncertain. Keep your backups and leave the device in Recovery: {error}") from error
         raise
-    print("Ambas copias GPT verificadas. Reiniciando a Recovery para releer el disco.")
+    print("Both GPT copies verified. Restarting Recovery to reload the disk layout.")
     device.run("reboot", "recovery")
 
 
@@ -393,7 +409,7 @@ def target_nodes(device, work, layout):
         start = int(device.shell(f"cat /sys/class/block/{Path(node).name}/start")) * 512
         size = int(device.shell(f"blockdev --getsize64 {node}"))
         require(node.rstrip("0123456789") == device.disk and start == part["first_lba"] * BLOCK
-                and size == part["bytes"], "Recovery aún no ve los límites nuevos. Reinicia Recovery.")
+                and size == part["bytes"], "Recovery still sees the old boundaries. Restart Recovery.")
         result[key] = node
     return result
 
@@ -405,92 +421,99 @@ def check_f2fs(device, node, capacity):
         shift = struct.unpack_from("<I", blob, start + 16)[0]
         blocks = struct.unpack_from("<Q", blob, start + 36)[0]
         require(magic == 0xf2f52010 and shift == 12 and 0 < blocks << shift <= capacity,
-                "La geometría F2FS excede el nuevo límite o el formato falló.")
+                "F2FS exceeds the new partition boundary or formatting failed.")
 
 
 def format_android(device, work):
     layout, _, _ = prepared(work)
     nodes = target_nodes(device, work, layout)
-    require(not (work / "android-formateado").exists(), "Android ya se formateó en esta sesión.")
+    require(not (work / "android-formateado").exists(), "Android has already been formatted in this session.")
     fstab = device.shell("cat /etc/recovery.fstab")
     require("hakios16" not in fstab and any(
         line.split()[:3] == ["/dev/block/by-name/userdata", "/data", "f2fs"]
         for line in fstab.splitlines()
-    ), "Recovery no declara el formato esperado para userdata.")
-    confirm("FORMATEAR ANDROID")
+    ), "Recovery's fstab does not declare the expected userdata format.")
+    confirm("FORMAT ANDROID")
     device.unmount_data()
     (work / "formato-iniciado").touch()
     print(device.shell("twrp format data", timeout=1200))
     target_nodes(device, work, layout)
     check_f2fs(device, nodes["android"], layout["android"]["bytes"])
     (work / "android-formateado").touch()
-    print("Los dos superbloques F2FS caben en la mitad Android.")
+    print("Both F2FS superblocks fit in the Android partition.")
 
 
 def install_ios(device, work):
     layout, _, rows = prepared(work)
     nodes = target_nodes(device, work, layout)
-    require((work / "android-formateado").is_file(), "Primero formatea y verifica la mitad Android.")
+    require((work / "android-formateado").is_file(), "Format and verify the Android partition first.")
     check_f2fs(device, nodes["android"], layout["android"]["bytes"])
     device.check_unmounted(nodes["ios"])
     for path, _, size, digest in rows:
-        require(measure(path, size)[0] == digest, f"El insumo cambió: {path.name}")
-    confirm("RESTAURAR IOS 16")
+        require(measure(path, size)[0] == digest, f"Input image has changed: {path.name}")
+    confirm("RESTORE IOS 16")
     for path, offset, size, digest in rows:
         device.write(path, nodes["ios"], offset, size, digest)
     check_plan(device, work, "gpt-propuesto")
     (work / "ios-verificado").touch()
-    print("iOS 16 leído de vuelta y verificado. El selector se instala en el siguiente paso.")
+    print("iOS 16 passed readback verification. The next step installs the selector.")
 
 
 def install_selector(device, work):
     layout, inputs, rows = prepared(work)
     nodes = target_nodes(device, work, layout)
-    require((work / "ios-verificado").is_file(), "Primero restaura y comprueba iOS.")
+    require((work / "ios-verificado").is_file(), "Restore and verify iOS first.")
     for _, offset, size, digest in (rows[0], rows[1], rows[3]):
-        require(device.range_sha(nodes["ios"], offset, size) == digest, "El contenido de iOS cambió.")
+        require(device.range_sha(nodes["ios"], offset, size) == digest, "The iOS partition contents have changed.")
     final, digest = select_boot(work)
     node = device.node("boot_b")
     current = device.range_sha(node, 0, BOOT_BYTES)
     backup = work / "boot_b-original.img"
     if current == digest:
-        print("El selector ya está instalado y verificado.")
+        print("The selector is already installed and verified.")
         return
-    require(current == inputs["stock_b_sha"], "El boot_b del teléfono difiere de tu ROM de entrada.")
+    require(current == inputs["stock_b_sha"], "The phone's boot_b differs from the original input image.")
     if not backup.exists():
         temp = backup.with_suffix(".part")
         with temp.open("wb") as out:
             subprocess.run([*device.adb, "exec-out", f"dd if={node} bs=4M count=16"],
                            stdout=out, check=True, timeout=120)
-        require(measure(temp, BOOT_BYTES)[0] == current, "Error al guardar el respaldo de boot_b.")
+        require(measure(temp, BOOT_BYTES)[0] == current, "Could not save a verified boot_b backup.")
         temp.replace(backup)
-    require(measure(backup, BOOT_BYTES)[0] == current, "El respaldo de boot_b no coincide.")
-    confirm("INSTALAR BOOT_B")
+    require(measure(backup, BOOT_BYTES)[0] == current, "The boot_b backup does not match.")
+    confirm("INSTALL BOOT_B")
     try:
         device.write(final, node, 0, BOOT_BYTES, digest)
     except (Exception, KeyboardInterrupt):
         device.write(backup, node, 0, BOOT_BYTES, current)
-        print("Se restauró y verificó el boot_b original.")
+        print("The original boot_b was restored and verified.")
         raise
-    print("boot_b verificado. Selecciona el slot B en el gestor de arranque y reinicia.")
+    print("boot_b verified. Select slot B in the bootloader and reboot.")
 
 
 def build_ios18(work):
     lane = ROOT / "ios18"
     image_dir = work / "ios18-imagenes"
     image_dir.mkdir(exist_ok=True)
-    kernel = ask_path("Arrastra el XNU de iOS 18 compilado para duchamp (Mach-O).")
-    md0 = ask_path("Arrastra md0.apfs del port de iOS 18.")
-    md1 = ask_path("Arrastra el overlay Redwood de iOS 18 en APFS (md1).")
-    android = ask_path("Arrastra la Image ARM64 descomprimida del Recovery compatible.")
-    system_map = ask_path("Arrastra el XTBL del System de iOS 18 generado para tu teléfono.")
-    data_map = ask_path("Arrastra el XTBL del Data de iOS 18 generado para tu teléfono.")
+    downloaded = optional_image("Drop ipocos-ios18-loader.img here, or press Enter to build from source.")
+    kernel = ask_path("Drop the iOS 18 XNU kernel built for duchamp (Mach-O).")
+    md0 = ask_path("Drop md0.apfs from the iOS 18 port.")
+    md1 = ask_path("Drop the iOS 18 Redwood overlay (md1 APFS).")
+    android = ask_path("Drop the uncompressed ARM64 Image from the compatible Recovery.")
+    system_map = ask_path("Drop the iOS 18 System XTBL generated for your phone.")
+    data_map = ask_path("Drop the iOS 18 Data XTBL generated for your phone.")
     for path in (kernel, md0, md1, android, system_map, data_map):
-        require(path.is_file(), f"Archivo faltante: {path.name}")
+        require(path.is_file(), f"Missing file: {path.name}")
     loader = image_dir / "loader-ios18.bin"
     output = image_dir / "boot-ios18-experimental.img"
-    require(not output.exists(), "Ya hay una imagen iOS 18 en esta sesión.")
-    subprocess.run(["sh", str(lane / "build-loader.sh"), str(loader)], check=True)
+    require(not output.exists(), "This session already contains an iOS 18 image.")
+    if downloaded is None:
+        subprocess.run(["sh", str(lane / "build-loader.sh"), str(loader)], check=True)
+    else:
+        loader = downloaded[0]
+    with loader.open("rb") as raw_loader:
+        raw_loader.seek(56)
+        require(raw_loader.read(4) == b"ARMd", "The iOS 18 loader must be a raw ARM64 Image.")
     env = {**os.environ, "HAKIOS_KERNEL": str(kernel), "HAKIOS_LOADER": str(loader)}
     subprocess.run([sys.executable, str(lane / "tools/package-full18-boot.py"),
                     str(output), str(md0), str(md1), str(android), str(system_map), str(data_map)],
@@ -499,47 +522,47 @@ def build_ios18(work):
     decoded = subprocess.check_output([os.environ.get("LZ4", "lz4"), "-dc"], input=content)
     md1_offset = 0x1400000 + ((md0.stat().st_size + 0x3fff) & ~0x3fff)
     data_magic, data_size, data_offset = struct.unpack_from("<4sIQ", decoded, 0xffff0)
-    require(data_magic == b"VTBL" and data_size == data_map.stat().st_size, "Tabla de Data inválida.")
+    require(data_magic == b"VTBL" and data_size == data_map.stat().st_size, "Invalid Data extent table.")
     for path, offset in ((kernel, 0x100000), (md0, 0x1400000), (md1, md1_offset),
                          (system_map, 0x60000), (data_map, data_offset)):
         require(decoded[offset:offset + path.stat().st_size] == path.read_bytes(),
-                f"El candidato no contiene {path.name}.")
-    print(f"Imagen iOS 18 experimental: {output}")
-    print("Esta etapa solo empaqueta. Revisa la guía de iOS 18 para su esquema de pruebas.")
+                f"The candidate is missing {path.name}.")
+    print(f"Experimental iOS 18 image: {output}")
+    print("Packaging is complete. See the iOS 18 guide for the hardware test layout.")
 
 
 def audit_android(_work):
-    package = ask_path("Arrastra el ZIP de la ROM Android.")
-    slot = input("Slot activo antes de aplicar la OTA (a/b)\n> ").strip().lower()
-    require(slot in ("a", "b"), "Usa el slot a o b.")
+    package = ask_path("Drop the Android ROM ZIP.")
+    slot = input("Active slot before applying the OTA (a/b)\n> ").strip().lower()
+    require(slot in ("a", "b"), "Enter slot a or b.")
     subprocess.run([sys.executable, str(SELECTOR / "audit-rom.py"), str(package),
                     "--device", "duchamp", "--current-slot", slot], check=True)
 
 
 def main():
-    print("iPocOS · POCO X6 Pro · Android + iOS 16.7.16 · instalación limpia")
+    print("iPocOS · POCO X6 Pro · Android + iOS 16.7.16 · clean install")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--work", type=Path, help="Carpeta local de esta instalación.")
+    parser.add_argument("--work", type=Path, help="Local working directory for this installation.")
     config = parser.parse_args()
-    work = (config.work or ask_path("Arrastra o escribe la ruta de una carpeta de trabajo fuera del teléfono.")).resolve()
+    work = (config.work or ask_path("Drop or enter the path to a working directory on this computer.")).resolve()
     work.mkdir(parents=True, exist_ok=True)
     device = None
     actions = {
-        "1": ("Leer GPT desde Recovery y preparar el reparto 50/50", snapshot_and_plan),
-        "2": ("Preparar imágenes de iOS 16 y construir el selector localmente", build_images),
-        "3": ("Aplicar y verificar GPT, luego reiniciar Recovery", change_gpt),
-        "4": ("Formatear y verificar solo la mitad Android", format_android),
-        "5": ("Restaurar y verificar iOS 16", install_ios),
-        "6": ("Respaldar boot_b e instalar el selector", install_selector),
-        "7": ("Deshacer solo el GPT antes de formatear", lambda d, w: change_gpt(d, w, restore=True)),
-        "8": ("Auditar un ZIP de Android sin instalarlo", audit_android),
-        "9": ("Empaquetar localmente una imagen experimental de iOS 18", build_ios18),
+        "1": ("Read the GPT in Recovery and plan the 50/50 layout", snapshot_and_plan),
+        "2": ("Prepare iOS 16 images and build the selector locally", build_images),
+        "3": ("Apply and verify the GPT, then reboot Recovery", change_gpt),
+        "4": ("Format and verify the Android partition", format_android),
+        "5": ("Restore and verify iOS 16", install_ios),
+        "6": ("Back up boot_b and install the selector", install_selector),
+        "7": ("Restore the original GPT before formatting", lambda d, w: change_gpt(d, w, restore=True)),
+        "8": ("Audit an Android ROM ZIP offline", audit_android),
+        "9": ("Package an experimental iOS 18 image", build_ios18),
     }
     while True:
         print()
         for index, (name, _) in actions.items():
             print(f"{index}. {name}")
-        choice = input("0. Salir\n> ").strip()
+        choice = input("0. Exit\n> ").strip()
         if choice == "0":
             return
         if choice not in actions:
@@ -550,12 +573,12 @@ def main():
                 continue
             if device is None:
                 subprocess.run([os.environ.get("ADB", "adb"), "devices", "-l"], check=True)
-                serial = input("Serie ADB del POCO en Recovery\n> ").strip()
-                require(re.fullmatch(r"[A-Za-z0-9_.:-]+", serial), "Serie ADB inválida.")
+                serial = input("POCO ADB serial in Recovery\n> ").strip()
+                require(re.fullmatch(r"[A-Za-z0-9_.:-]+", serial), "Invalid ADB serial.")
                 device = Recovery(serial)
             actions[choice][1](device, work)
         except (OSError, ValueError, KeyError, AssertionError, RuntimeError, subprocess.SubprocessError) as error:
-            print(f"Paso detenido. {error}", file=sys.stderr)
+            print(f"Step stopped. {error}", file=sys.stderr)
 
 
 if __name__ == "__main__":

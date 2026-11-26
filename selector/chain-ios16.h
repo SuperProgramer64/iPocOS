@@ -33,18 +33,35 @@ static void start_ios16(uint64_t dtb)
     const uint8_t *table = (const uint8_t *)LINK_ADDRESS + BOOT16_TABLE;
     const uint8_t *payload = (const uint8_t *)BOOT16_SCRATCH;
     const uint8_t *fdt = (const uint8_t *)dtb;
+#ifdef BOOT16_CONFIG_OFFSET
+    const uint8_t *config = (const uint8_t *)LINK_ADDRESS + BOOT16_CONFIG_OFFSET;
+    uint64_t first = mtkufs_le64(config + 8);
+    uint64_t last = mtkufs_le64(config + 16);
+    uint32_t size = mtkufs_le32(config + 24);
+    uint32_t crc = mtkufs_le32(config + 28);
+    /* IPOCOS01 followed by the target partition's first/last LBA, size and CRC. */
+    if (mtkufs_le64(config) != 0x3130534f434f5049ULL || !first || first > last ||
+        last > 0xffffffffULL || !size || size > 0x7000000u || size % MTKUFS_BLOCK)
+        return;
+    uint64_t partition_bytes = (last - first + 1) * MTKUFS_BLOCK;
+#else
+    uint32_t size = BOOT16_SIZE;
+    uint32_t crc = BOOT16_CRC;
+#ifdef BOOT16_PARTITION_BYTES
+    uint64_t partition_bytes = BOOT16_PARTITION_BYTES;
+#endif
+#endif
     int count = mtkufs_table_check(table, BOOT16_TABLE_ROOM);
-    uint64_t end = BOOT16_SCRATCH + BOOT16_SIZE;
+    uint64_t end = BOOT16_SCRATCH + size;
     uint32_t fdt_size = be32p(fdt + 4);
-    if (count <= 0 || mtkufs_table_size(table) != BOOT16_SIZE ||
+    if (count <= 0 || mtkufs_table_size(table) != size ||
         (dtb < end && dtb + fdt_size > BOOT16_SCRATCH))
         return;
 
-#ifdef BOOT16_PARTITION_BYTES
+#if defined(BOOT16_PARTITION_BYTES) || defined(BOOT16_CONFIG_OFFSET)
     for (int i = 0; i < count; i++) {
         struct mtkufs_extent e = mtkufs_table_row(table, (uint32_t)i);
-        if (e.physical >= BOOT16_PARTITION_BYTES ||
-            e.length > BOOT16_PARTITION_BYTES - e.physical)
+        if (e.physical >= partition_bytes || e.length > partition_bytes - e.physical)
             return;
     }
 #endif
@@ -56,7 +73,7 @@ static void start_ios16(uint64_t dtb)
     if (!ufs_load(table, count))
         return;
     dbg_puts("Verifying iOS 16...\n");
-    if (boot16_crc(payload, BOOT16_SIZE) != BOOT16_CRC ||
+    if (boot16_crc(payload, size) != crc ||
         mtkufs_le32(payload + 0x38) != 0x644d5241u)
         return;
     /* Drain the controller before the original iOS 16 loader brings it up again. */
@@ -65,5 +82,5 @@ static void start_ios16(uint64_t dtb)
     wr32(UFS_HC_BASE + 0x60, 0);
     wr32(UFS_HC_BASE + 0x34, 0);
     if (ufs_wait(0x34, 1, 0, 100))
-        chain_payload(dtb, BOOT16_SCRATCH, BOOT16_SIZE);
+        chain_payload(dtb, BOOT16_SCRATCH, size);
 }

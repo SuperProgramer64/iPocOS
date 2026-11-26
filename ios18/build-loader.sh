@@ -4,7 +4,9 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 output=${1:?usage: build-loader.sh OUTPUT}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-args=$(sed "s/epoch=[0-9][0-9]*/epoch=$(date +%s)/" "$here/boot-args.txt")
+epoch=${SOURCE_DATE_EPOCH:-$(date +%s)}
+case "$epoch" in ''|*[!0-9]*) echo "Invalid SOURCE_DATE_EPOCH" >&2; exit 1;; esac
+args=$(sed "s/epoch=[0-9][0-9]*/epoch=$epoch/" "$here/boot-args.txt")
 for src in start.S duchamp_xnu.c; do
     "${CLANG:-clang}" --target=aarch64-linux-gnu -ffreestanding -nostdlib \
       -fno-builtin -fno-stack-protector -fno-pic -fno-pie -mgeneral-regs-only \

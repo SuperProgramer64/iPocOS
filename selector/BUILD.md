@@ -6,7 +6,34 @@ The reference installation boots iOS 16.7.16, Android and OrangeFox. It
 includes a touch/volume-key picker, light and dark themes and a sleep
 animation. The host scripts build or verify images locally. They do not flash.
 
-## Build the selector for your own installation
+## Build the portable selector
+
+The guided installer uses the raw selector template from the
+[GitHub release](https://github.com/SuperProgramer64/iPocOS/releases/tag/v0.1.0-alpha).
+To rebuild it from source:
+
+```sh
+python3 -m pip install -r selector/requirements.txt
+IPOCOS_OUTPUT_DIR="$PWD/build" python3 selector/build-splash.py --portable-template
+```
+
+The 2 MiB file contains the ARM64 selector, an original moon sprite and
+the picker font. The storage configuration and extent table are empty.
+Set `IPOCOS_SPRITE` to a 448×236 RGBA PNG to build with your own artwork.
+The installer binds the template to a protected iOS 16 stage and wraps
+it with the Android kernel from the intended slot. To assemble an image
+without the menu:
+
+```sh
+python3 selector/portable_boot.py build/ipocos-dualboot-selector.img \
+  boot_b-stock.img ios16-stage boot_b-candidate.img \
+  --stock-sha256 "$STOCK_SHA256" --template-sha256 "$TEMPLATE_SHA256"
+```
+
+Set the hash variables from trusted inputs. See the [dual-boot guide](DUALBOOT.md)
+for preparing the stage, your ROM's AVB requirements and verification.
+
+## Build the earlier slot-specific selectors
 
 Dependencies are Python 3.10+, Pillow, Clang with AArch64 support, LLD or
 Zig that provides LLD, and the LZ4 CLI. Extract this source tree on a file

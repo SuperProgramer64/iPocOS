@@ -1,49 +1,35 @@
-# Wi‑Fi POCO X6 Pro (MT6897): estado, 2026-11-11 04:40
+# POCO X6 Pro (MT6897) Wi-Fi status, November 11, 2026, 04:40
 
-## Qué funciona ya (probado en el teléfono, pruebas wifi4–wifi15)
-- El firmware Wi‑Fi arranca (calibración de RF igual que en Android) y se enciende **al arrancar el sistema**, en segundo plano.
-- **Escaneo**: la lista sale en Ajustes con 2,4 y 5 GHz, y **la potencia de cada red es real** (las barras de la lista cambian).
-- **Conexión WPA2‑PSK**: autenticación, asociación con **WMM + HT 2×2 + VHT 2×2 a 80 MHz**, handshake de 4 pasos (`lx_wpa.c`) y claves instaladas.
-- **Datos**: DHCP, DNS y HTTPS. Con la red elegida a mano en Ajustes, sale el **tick azul**.
-- **Velocidad**: 2 Mbit/s en legacy → **~31 Mbit/s** con HT/VHT (50 MB en 13 s).
-- MAC propia del teléfono (la del NVRAM, como Android).
+## Verified on the phone in wifi4–wifi15
 
-## Fallos abiertos
-1. **Icono de Wi‑Fi gris en la barra de estado.** SpringBoard pinta las barras con el evento LINK QUALITY de wifid. wifi15 manda `APPLE80211_M_LINK_QUALITY` (17) cada 2 s con `{rssi, tx_rate}`, pero el formato de ese evento está **sin confirmar**. Si sigue gris, hay que ver qué espera wifid (IO80211.framework en la caché dyld) y si pregunta otros IOCTL (LQM, `TXRATE`, `RATE`).
-2. **El auto‑join de wifid no conecta al arrancar.** wifid escanea, ve la red (`rssi=-56…-62`) y la descarta: *"Join candidate … is not allowed (Below minimum RSSI threshold)"*, y luego *"auto-join failed with no network found"*. Sin auto‑join, al entrar en Ajustes sale "sin conexión" y sin icono, hasta tocar la red a mano.
-   - Ya probado: dar ruido (−92 dBm) y SNR en los resultados de escaneo (wifi14). **No bastó.**
-   - Hipótesis por mirar:
-     - el umbral lo calcula CoreWiFi con otro campo del resultado (flags del canal `0x92`, `age`, tasas);
-     - o compara con algo del registro de la red conocida.
-   - Hay que encontrar la comprobación en CoreWiFi (el texto no aparece literal en la caché dyld; buscar la descripción del error 1 de los motivos de "not allowed").
-3. **2–3 s al encender** solo si el firmware no estaba arrancado. Desde wifi14 arranca al inicio y los escaneos esperan a que esté listo; falta confirmar que ya no se nota.
-4. **Velocidad**: todo (también los datos) sale por el anillo de comandos 15, sin agregación propia en TX. Para llegar al máximo:
-   - datos por el anillo 0 con TXD + TXP (tokens);
-   - QoS data en TX;
-   - reordenación de A‑MPDU en RX;
-   - anillos RX más grandes;
-   - interrupciones en lugar de sondeo.
+- Wi-Fi firmware starts in the background at boot, with the same RF calibration used by Android.
+- Settings scans both 2.4 and 5 GHz and reports real signal strength. The bars change with the underlying readings.
+- WPA2-PSK authentication and association use WMM, two-stream HT and two-stream VHT at 80 MHz. The four-way handshake runs through `lx_wpa.c` and installs the keys.
+- DHCP, DNS and HTTPS worked. Manually choosing the network in Settings displayed a blue checkmark.
+- Throughput increased from 2 Mbit/s with legacy rates to about 31 Mbit/s with HT/VHT. The observed transfer was 50 MB in 13 seconds.
+- The device uses its own MAC from NVRAM, as Android does.
 
-   En wifi15 el envío ya es asíncrono; hay que medirlo.
-5. Bluetooth: sin empezar.
+## Issues open at this checkpoint
 
-## Lo que hacía falta (por si hay que rehacerlo)
-1. Primer `ACCESS_REG` a `0x88000000` (TOP_HVR), no a `0x70010200`; `PQ_ID` 0. El 6897 usa la descarga por LK, así que basta `FW_IMAGE_START` (0x42).
-2. Antes del arranque, `PHY_ACTION` (init 0x08, evento 0x05): FEM sin pines y calibración FORCE con 280 B (tags 7–9 y 21) del NVRAM Wi‑Fi del teléfono. Tras el arranque: `BASIC_CONFIG`, filtro RX `0xf`, NVRAM en fragmentos de 1500 B (0x48) y dominio (0x0F).
-3. **No poner GPIO119 en modo TCXO**: el teléfono es 52M co-clock, y con ese pin la radio no recibía nada.
-4. Las tramas de gestión llegan como RX tipo 7 con subtipo `0x3801`, no como eventos.
-5. Gestión y EAPOL con **tasa fija mínima** (6M OFDM en 5 GHz, 1M CCK en 2,4 GHz). Los datos salen como trama 802.11 (ToDS + LLC/SNAP) por el anillo 15 en formato CMD: el formato TXD de datos en ese anillo atasca el DMA.
-6. MAC propia del NVRAM (offset 4): el router bloqueaba la MAC inventada tras un handshake fallido.
-7. configd no tenía conjunto de red ni servicios en `/var`: `/redwood/bin/wifisvc make` (`duchamp-userland/usbmux/wifisvc.c`) los crea, y persisten.
-8. Potencia real: RCPI del grupo 3 del RXD (palabra 1, la mejor de las dos antenas), RCPI/2 − 110.
+1. **Gray Wi-Fi icon in the status bar.** SpringBoard uses the LINK QUALITY event from wifid. wifi15 sends `APPLE80211_M_LINK_QUALITY` (17) every two seconds with `{rssi, tx_rate}`. Its expected wire format is unverified. wifid may also query LQM, `TXRATE` or `RATE`.
+2. **Auto-join fails at boot.** wifid sees the saved network at −56 to −62 dBm, rejects it as below the minimum RSSI threshold, and reports no viable network. Settings stays disconnected until the user taps a network. Adding −92 dBm noise and SNR to scan results in wifi14 was insufficient. Candidates for follow-up include channel flags `0x92`, age, rates and saved-network properties. Searching for the literal error in the dyld cache did not locate the CoreWiFi check.
+3. **Cold firmware startup takes two to three seconds.** wifi14 starts firmware at boot and waits for readiness before scanning. The effect on visible scan latency still needs a test.
+4. **Transmit throughput.** All traffic uses command ring 15, including data. Possible improvements include ring 0 with TXD/TXP tokens, QoS data, RX A-MPDU reordering, bigger receive rings and interrupt-driven handling. wifi15 already sends asynchronously and needs a throughput measurement.
+5. Bluetooth work was still pending at this Wi-Fi checkpoint. See the [later audio record](poco-audio-haptics-2026-11-11.md).
 
-## Archivos
-- Driver: `~/Downloads/hakios-xnu-kernel/drivers/power/hakios.mtk_conn.c`. Para compilar, copiar a `xnu-src/…/bsd/dev/` junto con `wifi/lx/src/lx_wpa.{c,h}` y `drivers/wifi/hakios.apple80211.c`, y luego `./xnu-build.sh -j8 build`.
-- Capa iOS: `drivers/wifi/hakios.apple80211.c` (ruido/SNR en escaneos, NOISE 17, RATE 8, evento LINK_QUALITY).
-- Imagen buena: kernel `userland150/hakios-kernel.wifi15` + `root187.apfs` (lleva `fw/wifi_nvram.bin` y `/redwood/bin/wifisvc`). La anterior, comprobada: `hakios-kernel.wifi13`.
-- El NVRAM Wi‑Fi del teléfono es privado: está en `private/poco-conn/nvram/WIFI`, nunca en el repositorio.
-- Referencias (privadas): `private/poco-conn/ref-gpl/gen4m/` (driver GPL de soc7_0), `private/poco-conn/ko/wlan_drv_gen4m_6897.ko` y `private/poco-conn/android-dmesg-boot.txt` (la secuencia real de Android).
+## Hardware bring-up details
 
-## Pruebas
-- `/tmp/pack_wifiN.sh` (espera a que acabe la anterior, empaqueta y lanza `/tmp/run_wifiN.sh`) + `/tmp/drive_wifiN.sh` (captura los logs). Logs: `wifiN-live.log` (kernel en vivo) y `wifiN-syslog.log` (wifid, configd, SpringBoard).
-- Herramientas por USB: `net_test show|dhcp|fetch URL|store PATRÓN`, `wifisvc`, `shot` (captura JPEG), `connctl N`, `endrun`.
+1. Use `0x88000000` (TOP_HVR) for the first `ACCESS_REG`, with `PQ_ID` set to zero. MT6897 firmware is loaded by LK, so the driver uses `FW_IMAGE_START` (0x42).
+2. Before starting, send `PHY_ACTION` (init 0x08, event 0x05) with no FEM pins and FORCE calibration using the phone's 280-byte Wi-Fi NVRAM data (tags 7–9 and 21). After starting, set `BASIC_CONFIG`, RX filter `0xf`, NVRAM in 1,500-byte chunks (0x48) and the regulatory domain (0x0f).
+3. Keep GPIO119 out of TCXO mode. The board uses a 52 MHz co-clock, and switching that pin stopped reception.
+4. Management frames arrive as RX type 7 with subtype `0x3801`.
+5. Send management and EAPOL at fixed minimum rates of 6M OFDM at 5 GHz or 1M CCK at 2.4 GHz. Send data as 802.11 ToDS + LLC/SNAP through ring 15 in command format. The ring stalls DMA on data-form TXD.
+6. Use the device MAC from NVRAM offset 4. The router blocked the synthetic MAC used during a failed handshake.
+7. `configd` lacked the network set and services in `/var`. `/redwood/bin/wifisvc make` creates persistent settings.
+8. Real signal strength comes from group 3 of the RXD (word 1), taking the stronger antenna and converting with `RCPI/2 − 110`.
+
+## Reference files and tests
+
+- Kernel paths in the original HakiOS tree were `drivers/power/hakios.mtk_conn.c`, `wifi/lx/src/lx_wpa.{c,h}` and `drivers/wifi/hakios.apple80211.c`. For that build, the sources were assembled under `bsd/dev/` and built with `./xnu-build.sh -j8 build`. The iOS layer handled scan noise/SNR and the NOISE 17, RATE 8 and LINK_QUALITY requests.
+- The known-working combination used `hakios-kernel.wifi15` with `root187.apfs` and its `wifisvc` job. `hakios-kernel.wifi13` also passed earlier trials. The Wi-Fi calibration stays local to the original hardware.
+- The development logs were `wifiN-live.log` and `wifiN-syslog.log`. The bounded USB checks used `net_test show|dhcp|fetch URL|store PATTERN`, `wifisvc`, `shot`, `connctl N` and `endrun`.

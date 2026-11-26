@@ -12,10 +12,14 @@ import tempfile
 import sys
 import time
 
+from portable_boot import CONFIG_OFFSET, FONT_OFFSET, SPRITE_OFFSET, TABLE_OFFSET, make_template
+
 options = set(sys.argv[1:])
 if not options:
     options = {"--slot-a", "--slot-b"}
-assert options <= {"--slot-a", "--slot-b", "--diagnose-android"}, f"Unsupported flags: {sorted(options)}"
+assert options <= {"--slot-a", "--slot-b", "--diagnose-android", "--portable-template"}, f"Unsupported flags: {sorted(options)}"
+portable = options == {"--portable-template"}
+assert portable or "--portable-template" not in options
 
 diagnose = "--diagnose-android" in options
 assert not diagnose or options == {"--slot-a", "--diagnose-android"}
@@ -38,21 +42,23 @@ ARTIFACTS.mkdir(parents=True, exist_ok=True)
 STOCK_BOOT_A_SHA = "8a7f406b56e6db22a910eef5370e9f2cbcf08a3e7e5be8fff6fbbe19a42058b8"
 STOCK_KERNEL_A_SHA = "63eda65a09019d824e41258b8aa2e53333bfb7178e7fee93a8f86355a9b08fff"
 
-stage = json.loads((STAGE_DIR / "ios16-selector-stage.json").read_text())
-table = (STAGE_DIR / "ios16-selector-extents.bin").read_bytes()
-partition = stage.get("partition", "userdata")
-assert partition in {"userdata", "hakios16"}
-protected = partition == "hakios16"
-if protected:
-    assert 0 < stage["partition_first_lba"] <= stage["partition_last_lba"] <= 0xffffffff
-table_offset = 0x64000
-assert struct.unpack_from("<4sIQ", table) == (b"XTBL", stage["extents"], stage["size"])
-assert len(table) == 16 + stage["extents"] * 32 and len(table) <= 0x10000
-assert 0 < stage["size"] <= 0x7000000 and stage["size"] % 4096 == 0
+protected = portable
+if not portable:
+    stage = json.loads((STAGE_DIR / "ios16-selector-stage.json").read_text())
+    table = (STAGE_DIR / "ios16-selector-extents.bin").read_bytes()
+    partition = stage.get("partition", "userdata")
+    assert partition in {"userdata", "hakios16"}
+    protected = partition == "hakios16"
+    if protected:
+        assert 0 < stage["partition_first_lba"] <= stage["partition_last_lba"] <= 0xffffffff
+    assert struct.unpack_from("<4sIQ", table) == (b"XTBL", stage["extents"], stage["size"])
+    assert len(table) == 16 + stage["extents"] * 32 and len(table) <= 0x10000
+    assert 0 < stage["size"] <= 0x7000000 and stage["size"] % 4096 == 0
 
 boot_args_file = Path(os.environ.get("IPOCOS_BOOT_PROFILE", str(PROJECT / "notes/full18-loader-v26-audio.json")))
 args = json.loads(boot_args_file.read_text())["boot_args"]
-args = re.sub(r"epoch=\d+", f"epoch={int(time.time())}", args)
+if not portable:
+    args = re.sub(r"epoch=\d+", f"epoch={int(time.time())}", args)
 
 
 def compile_loader(slot_a: bool) -> tuple[bytes, bytes, bytes]:
@@ -68,6 +74,16 @@ def compile_loader(slot_a: bool) -> tuple[bytes, bytes, bytes]:
         font_path = work / "picker-font.bin"
         subprocess.run([sys.executable, HERE / "make-picker-font.py", "--font-bin", str(font_path), src / "picker-font.h"], check=True)
         sprite_args = ["--sprite", os.environ["IPOCOS_SPRITE"]] if "IPOCOS_SPRITE" in os.environ else []
+        if portable and not sprite_args:
+            from PIL import Image, ImageDraw
+
+            sprite = work / "moon.png"
+            moon = Image.new("RGBA", (448, 236))
+            draw = ImageDraw.Draw(moon)
+            draw.ellipse((126, 24, 322, 220), fill="#d7dfff")
+            draw.ellipse((188, 8, 335, 155), fill=(0, 0, 0, 0))
+            moon.save(sprite)
+            sprite_args = ["--sprite", str(sprite)]
         subprocess.run([sys.executable, HERE / "make-slowpoke-sprite.py", *sprite_args,
                         "--rle-bin", str(rle_path), src / "slowpoke-sprite.h"], check=True)
         path = src / "duchamp_xnu.c"
@@ -75,10 +91,16 @@ def compile_loader(slot_a: bool) -> tuple[bytes, bytes, bytes]:
         if protected:
             name_check = 'MTKUFS_BLOCK, "userdata", &ufs_part_first, &last) != 0'
             assert source.count(name_check) == 1
+            if portable:
+                config = "(const uint8_t *)LINK_ADDRESS + BOOT16_CONFIG_OFFSET"
+                first = f"mtkufs_le64({config} + 8)"
+                last = f"mtkufs_le64({config} + 16)"
+            else:
+                first = f'{stage["partition_first_lba"]}ULL'
+                last = f'{stage["partition_last_lba"]}ULL'
             source = source.replace(name_check,
                 'MTKUFS_BLOCK, "hakios16", &ufs_part_first, &last) != 0 || '
-                f'ufs_part_first != {stage["partition_first_lba"]}ULL || '
-                f'last != {stage["partition_last_lba"]}ULL')
+                f'ufs_part_first != {first} || last != {last}')
 
         start = "#ifdef XNU_INPUT_PROBE\n/* A byte over SPMI"
         assert source.count(start) == 1
@@ -158,14 +180,17 @@ def compile_loader(slot_a: bool) -> tuple[bytes, bytes, bytes]:
             "-DXNU_UFS_BRINGUP=1", "-DXNU_CORES=7", "-DLOADER_WATCH=1",
             "-DXNU_FULL_SCREEN=1", "-DXNU_RUN_LIMIT_S=0u", "-DXNU_UFS_ROOT=1",
             "-DIOS16_ONLY=1", "-DXNU_BOOT_MENU=1",
-            f"-DBOOT16_SIZE={stage['size']}u", f"-DBOOT16_CRC={stage['crc32']}u",
             f'-DXNU_BOOT_ARGS="{args}"',
         ]
         if slot_a:
             flags.append("-DBOOT_SLOT_A=1")
-        if protected:
-            size = (stage["partition_last_lba"] - stage["partition_first_lba"] + 1) * 4096
-            flags.append(f"-DBOOT16_PARTITION_BYTES={size}ULL")
+        if portable:
+            flags.append(f"-DBOOT16_CONFIG_OFFSET={CONFIG_OFFSET:#x}u")
+        else:
+            flags.extend([f"-DBOOT16_SIZE={stage['size']}u", f"-DBOOT16_CRC={stage['crc32']}u"])
+            if protected:
+                size = (stage["partition_last_lba"] - stage["partition_first_lba"] + 1) * 4096
+                flags.append(f"-DBOOT16_PARTITION_BYTES={size}ULL")
         if diagnose:
             flags.append("-DPICKER_ANDROID_ISOLATION=1")
 
@@ -186,23 +211,21 @@ def compile_loader(slot_a: bool) -> tuple[bytes, bytes, bytes]:
 
 def package_image(loader: bytes, slowpoke_rle: bytes, font_blob: bytes, kernel: bytes, original_header: bytes, part_size: int, out_path: Path) -> str:
     new_offset = 0x200000
-    sprite_offset = 0x78000
-    font_offset = 0x88000
-    assert table_offset + len(table) <= sprite_offset
-    assert sprite_offset + len(slowpoke_rle) <= font_offset
-    assert font_offset + len(font_blob) < new_offset
+    assert TABLE_OFFSET + len(table) <= SPRITE_OFFSET
+    assert SPRITE_OFFSET + len(slowpoke_rle) <= FONT_OFFSET
+    assert FONT_OFFSET + len(font_blob) < new_offset
     assert kernel[0x38:0x3c] == b"ARMd"
     blob = bytearray(new_offset) + kernel
     rounded = (len(blob) + 0x1fffff) & ~0x1fffff
     struct.pack_into("<QQIIQQ", blob, 0x10, rounded, 0x0a, new_offset, len(kernel), 0, 0)
     patched = loader[:0x10] + bytes(blob[0x10:0x38]) + loader[0x38:]
     patched = patched.ljust(0x60000, b"\0") + bytes(blob[0x60000:])
-    patched = patched[:table_offset] + table + patched[table_offset + len(table):]
-    patched = patched[:sprite_offset] + slowpoke_rle + patched[sprite_offset + len(slowpoke_rle):]
-    patched = patched[:font_offset] + font_blob + patched[font_offset + len(font_blob):]
+    patched = patched[:TABLE_OFFSET] + table + patched[TABLE_OFFSET + len(table):]
+    patched = patched[:SPRITE_OFFSET] + slowpoke_rle + patched[SPRITE_OFFSET + len(slowpoke_rle):]
+    patched = patched[:FONT_OFFSET] + font_blob + patched[FONT_OFFSET + len(font_blob):]
     assert patched[0x38:0x3c] == b"ARMd" and patched[new_offset + 0x38:new_offset + 0x3c] == b"ARMd"
-    assert patched[sprite_offset:sprite_offset + len(slowpoke_rle)] == slowpoke_rle
-    assert patched[font_offset:font_offset + len(font_blob)] == font_blob
+    assert patched[SPRITE_OFFSET:SPRITE_OFFSET + len(slowpoke_rle)] == slowpoke_rle
+    assert patched[FONT_OFFSET:FONT_OFFSET + len(font_blob)] == font_blob
 
     compressed = subprocess.check_output([LZ4, "-l", "-12", "-c"], input=patched)
     assert subprocess.check_output([LZ4, "-dc"], input=compressed) == patched
@@ -215,6 +238,13 @@ def package_image(loader: bytes, slowpoke_rle: bytes, font_blob: bytes, kernel: 
     out_path.write_bytes(image)
     return hashlib.sha256(image).hexdigest()
 
+
+if portable:
+    template = make_template(*compile_loader(slot_a=True))
+    output = ARTIFACTS / "ipocos-dualboot-selector.img"
+    output.write_bytes(template)
+    print(output, hashlib.sha256(template).hexdigest())
+    sys.exit()
 
 results = {}
 manifest_path = ARTIFACTS / ("ipocos-isolation-hashes.json" if diagnose else "ipocos-paced-hashes.json")

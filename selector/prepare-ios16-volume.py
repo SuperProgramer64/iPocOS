@@ -23,6 +23,8 @@ parser.add_argument("layout", type=Path)
 parser.add_argument("legacy_payload", type=Path)
 parser.add_argument("system_apfs", type=Path)
 parser.add_argument("output", type=Path)
+parser.add_argument("--payload-sha256", default=LEGACY_SHA,
+                    help="Expected SHA-256 of your compatible, locally built iOS 16 boot payload.")
 parser.add_argument("--grow-data", action="store_true",
                     help="Stage an extent map using the rest of hakios16. Does not resize HFS+.")
 args = parser.parse_args()
@@ -35,8 +37,10 @@ assert part["bytes"] == (part["last_lba"] - part["first_lba"] + 1) * BLOCK
 assert plan["android"]["bytes"] == part["bytes"]
 assert plan["android"]["last_lba"] + 1 == part["first_lba"]
 raw = args.legacy_payload.read_bytes()
-assert hashlib.sha256(raw).hexdigest() == LEGACY_SHA
-assert raw[0x38:0x3c] == b"ARMd" and len(raw) % BLOCK == 0
+if hashlib.sha256(raw).hexdigest() != args.payload_sha256:
+    parser.error("Boot payload SHA-256 mismatch.")
+assert (0x100000 <= len(raw) <= 0x7000000
+        and raw[0x38:0x3c] == b"ARMd" and len(raw) % BLOCK == 0)
 system_size = args.system_apfs.stat().st_size
 sys_magic, _, expected_size = struct.unpack_from("<4sIQ", raw, 0xe0000)
 assert sys_magic == b"XTBL" and expected_size == system_size
@@ -44,10 +48,12 @@ with args.system_apfs.open("rb") as f:
     block = f.read(BLOCK)
 assert block[32:36] == b"NXSB" and len(block) == BLOCK
 expected_crc, = struct.unpack_from("<I", raw, 0xe0000 + 16 + 24)
-assert zlib.crc32(block) == expected_crc, "APFS header does not match the stable iOS 16 image"
+assert zlib.crc32(block) == expected_crc, "APFS header differs from the boot payload's table"
 magic, old_var_table_size, var_at = struct.unpack_from("<4sIQ", raw, 0xffff0)
+assert (magic == b"VTBL" and old_var_table_size >= 48
+        and 0x100000 <= var_at <= len(raw) - old_var_table_size)
 vmagic, _, data_size = struct.unpack_from("<4sIQ", raw, var_at)
-assert magic == b"VTBL" and vmagic == b"XTBL" and var_at + old_var_table_size <= len(raw)
+assert vmagic == b"XTBL"
 boot_offset = ALIGN
 system_offset = aligned(boot_offset + len(raw))
 data_offset = aligned(system_offset + system_size)

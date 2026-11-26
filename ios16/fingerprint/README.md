@@ -1,7 +1,7 @@
-# Huella bajo pantalla · trabajo incompleto
+# In-display fingerprint research
 
-Se conserva la serie experimental del panel y del controlador FPC. Los parches de iluminación, interrupciones y proveedor documentan etapas distintas del desarrollo. Varios se aplican sobre archivos intermedios de HakiOS y sirven como referencia para reconstruir la secuencia. El parche de hardware XNU recoge el punto de partida actual del sensor.
+The panel and FPC sensor patches preserve the development sequence from illumination and interrupt experiments to the sensor provider. Some apply to intermediate HakiOS source snapshots. The XNU hardware patch contains the sensor baseline for further work.
 
-En `fod20`, `mitee_focd` abrió una sesión con el servicio del sensor y conectó con el puente Mesa. La interfaz quedó en la manzana mientras SpringBoard esperaba una respuesta de BiometricKit. `launchd` registró 33 caídas consecutivas de `biometrickitd` con `SIGSEGV`. Una ejecución aislada también reprodujo la caída. Al descargar el servicio Mesa, SpringBoard llegó a mostrar el teclado de código. El kernel aceptó el código y la interfaz volvió a detenerse después.
+In `fod20`, `mitee_focd` established a session with the sensor service and connected to the Mesa bridge. The interface stopped at the Apple logo while SpringBoard was waiting on BiometricKit. `launchd` recorded 33 consecutive `biometrickitd` crashes with `SIGSEGV`, which also reproduced in an isolated run. With the experimental Mesa service unloaded, the system reached the passcode keypad and accepted the passcode, then the UI stalled.
 
-Quedó por localizar la causa del `SIGSEGV`, probar la estabilidad de SpringBoard y verificar el registro físico de una huella, el desbloqueo con una coincidencia autenticada y la persistencia tras reiniciar. Esta integración experimental se documenta como trabajo pendiente.
+Outstanding work includes the cause of the BiometricKit crash, reliable transition to SpringBoard, a full physical enrollment, match-based unlock, and enrollment persistence after reboot.

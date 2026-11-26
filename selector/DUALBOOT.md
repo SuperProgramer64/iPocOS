@@ -1,62 +1,62 @@
-# Instalar iPocOS desde el menú
+# Install iPocOS with the terminal menu
 
-El flujo asistido prepara una instalación limpia de **Android e iOS 16.7.16** en un **POCO X6 Pro de 512 GB** con el esquema de referencia `duchamp`. Divide el espacio que hoy ocupa `userdata` en dos mitades. Android conserva su ROM instalada y usa un `userdata` F2FS nuevo. iOS usa una partición `hakios16` independiente. El selector se instala en `boot_b`.
+The guided clean install targets the **512 GB POCO X6 Pro** (`duchamp`) and the reference 4 KiB UFS layout. It divides the existing `userdata` space in half. Your installed Android ROM uses a new F2FS `userdata`, and iOS 16 uses a separate `hakios16` partition. The selector is installed in `boot_b` and offers Android, iOS 16 and Recovery.
 
-**El paso de formato borra las apps, los ajustes y los archivos internos de Android.** Haz una copia externa que puedas restaurar. Conserva un medio para entrar a OrangeFox independientemente de `boot_b`. La sesión escribe y comprueba los dos GPT, pero una interrupción física durante el cambio de tabla puede requerir restauración manual desde los respaldos.
+**Formatting erases Android apps, settings and internal files.** Back up the data to another device and check that you can enter a compatible OrangeFox independently of `boot_b`. The installer writes and checks both GPT copies. Power or USB loss during the change can require recovery from the saved tables.
 
-## Prepara los archivos
+## Prepare the inputs
 
-Necesitas Python 3.10+, Pillow, ADB, Clang para AArch64, LLD o Zig, LZ4 y, para ROM con AVB, `avbtool`. Se puede indicar una ruta de Zig con `ZIG`, una ruta de LLD con `LD_LLD` y una ruta de `avbtool` con `AVBTOOL`. Usa una terminal de macOS o Linux y una carpeta de trabajo local. El almacenamiento de respaldo debe admitir archivos de más de 4 GB.
+Use Python 3.10+, ADB, LZ4 and a local working directory on macOS or Linux. The prebuilt selector avoids a loader compilation step. If you build it from source, also install Pillow, an AArch64-capable Clang and LLD or Zig. Use `ZIG`, `LD_LLD` and `LZ4` to specify custom tool paths. If your ROM uses AVB, install `avbtool` or set `AVBTOOL` to its path.
 
-| Archivo | Qué pide el menú |
+| Input | What you need |
 | --- | --- |
-| Paquete de arranque de iOS 16 | `boot16-selector-v1.bin` del perfil de referencia, 91 205 632 bytes. Su hash figura en [el preparador](prepare-ios16-volume.py). |
-| System APFS | Imagen completa del mismo perfil, 6 067 331 072 bytes. La herramienta comprueba su primer bloque contra la tabla del paquete. |
-| Data HFS+ | Imagen de 128 GiB del perfil, en bruto o comprimida con gzip. La herramienta lee el contenido completo y calcula su SHA-256. |
-| `boot_a` stock | Volcado compatible de 64 MiB. El [constructor](build-splash.py) comprueba el perfil de referencia. |
-| `boot_b` original | Volcado de 64 MiB de la ROM que actualmente ocupa B. Debe coincidir con el hash de una fuente de confianza y con el teléfono. |
-| Sprite | PNG RGBA de 448 × 236 de tu elección para la animación del selector. |
-| `boot_b` final y clave pública AVB | Cuando la ROM usa AVB, firma el candidato con la cadena de tu propia ROM y aporta la clave pública legítima para que `avbtool` verifique la firma. El menú compara también el kernel y el encabezado con su candidato. |
+| Selector template | `ipocos-dualboot-selector.img` and its checksum in `SHA256SUMS` from the [GitHub release](https://github.com/SuperProgramer64/iPocOS/releases/tag/v0.1.0-alpha). Leave the prompt blank to build the same type of template locally. |
+| iOS 16 boot payload | A locally obtained or built ARM64 payload for the iOS 16 selector profile. Supply its SHA-256. Pressing Enter selects the [archived reference hash](prepare-ios16-volume.py) for `boot16-selector-v1.bin` (91,205,632 bytes). |
+| iOS 16 System APFS | A raw APFS image from the same build (6,067,331,072 bytes in the reference profile). Its size and first-block CRC must match the payload's extent table. |
+| iOS 16 Data HFS+ | An HFS+ volume sized to match your port's Data table (128 GiB in the reference profile), raw or gzip-compressed. Use a clean Data image for a fresh install. |
+| Original Android `boot_b` | A 64 MiB partition image with a supported boot v4 and no inline ramdisk, from the Android ROM that is installed in slot B. The installer checks its SHA-256 against a trusted backup or source and against the phone before repartitioning. |
+| Signed candidate and AVB public key | For a ROM using AVB, provide the locally assembled `boot_b` signed by your ROM's trusted AVB chain and the public verification key. The installer verifies the signature and compares the boot header and kernel with the candidate. |
 
-El IPSW original es un insumo para preparar el port. El menú necesita los tres artefactos de iOS de la tabla. La preparación desde un IPSW en blanco requiere el árbol de compilación del port y sus dependencias.
+Get the original iPhone X IPSW for build `20H392` from Apple. [Firmware reference](../ios16/firmware.json)
 
-## Ejecuta el menú
+A stock IPSW provides Apple's firmware inputs. The compatible Duchamp port build produces the kernel, overlay and three iOS inputs above. The published partial XNU patches and reference recipes still depend on pieces from the original port environment, so a fresh IPSW alone cannot reproduce a complete installation today.
+
+The downloadable selector is a **raw ARM64 template** with empty storage metadata. Use it as input to option **2**. That step binds it to your GPT and iOS 16 payload, adds your Android kernel, and writes a 64 MiB Android boot v4 candidate. Flash the locally built and verified candidate through the workflow below.
+
+## Run the menu
 
 ```sh
-python3 -m pip install -r selector/requirements.txt
 python3 ipocos.py
 ```
 
-Pega o arrastra los archivos cuando el menú pida sus rutas. Conserva la misma carpeta de trabajo durante toda la instalación.
+For a source build of the selector, first run `python3 -m pip install -r selector/requirements.txt`. Paste or drag paths into the menu. Use the same working directory throughout the installation.
 
-1. Entra en OrangeFox. Comprueba que `adb devices -l` muestra el POCO como `recovery`. Usa **1** para guardar el GPT original y generar la propuesta 50/50. Comprueba las capacidades y conserva una copia del directorio `gpt-original` en otro disco.
-2. Usa **2** para preparar el paquete y construir el candidato del slot B. Este trabajo se hace en el ordenador. Conserva los archivos de entrada en sus rutas. Si la ROM usa AVB, prepara el candidato firmado antes de continuar.
-3. Usa **3** para aplicar el GPT. El menú comprueba el GPT original, el `boot_b` actual y el candidato. Escribe primero la copia de respaldo del GPT, luego la primaria, y verifica ambas. El teléfono vuelve a Recovery para releer las particiones.
-4. Usa **4** para formatear la mitad de Android. El menú comprueba los nodos y el `fstab` antes de llamar a OrangeFox y lee ambos superbloques F2FS al terminar.
-5. Usa **5** para restaurar y leer de vuelta el paquete, System, Data y su marcador. ADB permanece conectado durante toda la transferencia. El tiempo depende del enlace y del tamaño de Data.
-6. Usa **6** para guardar el `boot_b` original, instalar el selector y leerlo de vuelta. El menú conserva el ramdisk y las demás particiones de arranque de la ROM. Arranca desde B, selecciona iOS 16 y comprueba el desbloqueo con tu código. Luego prueba Android y Recovery desde el mismo selector.
+1. Enter OrangeFox and check that `adb devices -l` shows the POCO in `recovery`. Use **1** to back up both GPT copies and generate the 50/50 plan. Check the capacities and keep an external copy of `gpt-original`.
+2. Use **2** to stage the iOS 16 payload and build the candidate for slot B. Keep the input files in their original paths after this step. If the ROM uses AVB, sign the locally assembled candidate before proceeding.
+3. Use **3** to apply the proposed GPT. The menu checks the original tables, the current `boot_b` and the candidate. It writes the backup copy first, then the primary copy, and reads both back. The phone reboots into Recovery to reload the layout.
+4. Use **4** to format the Android half. The tool checks the block devices and Recovery's `fstab` before calling OrangeFox, then reads both F2FS superblocks and checks their bounds.
+5. Use **5** to write and read back the boot payload, System, Data and the Data marker. Keep ADB connected during the transfer. Data verification time depends on volume size and USB speed.
+6. Use **6** to save the original `boot_b`, install the candidate and verify it by readback. The other Android boot components stay in their existing partitions. Boot slot B and test iOS 16 with your passcode, then Android and Recovery from the selector.
 
-Si Recovery está en el slot A, cambia a B después de que el menú confirme el SHA-256 de `boot_b`. Puedes elegir el slot en Recovery o usar Fastboot. Sustituye `TU_SERIE` por el valor que aparece en `fastboot devices -l`.
+If Recovery opened from slot A, select B after option **6** confirms the `boot_b` checksum. Replace `PHONE_SERIAL` with the value from `fastboot devices -l`.
 
 ```sh
-adb -s TU_SERIE reboot bootloader
+adb -s PHONE_SERIAL reboot bootloader
 fastboot devices -l
-fastboot -s TU_SERIE getvar product
-fastboot -s TU_SERIE set_active b
-fastboot -s TU_SERIE getvar current-slot
-fastboot -s TU_SERIE reboot
+fastboot -s PHONE_SERIAL getvar product
+fastboot -s PHONE_SERIAL set_active b
+fastboot -s PHONE_SERIAL getvar current-slot
+fastboot -s PHONE_SERIAL reboot
 ```
 
-Continúa si `product` devuelve `duchamp` y `current-slot` devuelve `b`. Si B no arranca, vuelve a Fastboot y selecciona A si comprobaste su arranque antes de empezar. El directorio de trabajo contiene `boot_b-original.img` para recuperar la imagen B de esa ROM.
+Check that the product is `duchamp` and the active slot is `b`. If B fails to boot, return to Fastboot and select A if its bootability was previously verified. The working directory contains `boot_b-original.img` for restoring the original slot B image.
 
-Si el paso 3 se completó y el paso 4 aún no empezó, **7** restaura las dos tablas GPT originales. Después del formato, la recuperación de Android requiere su respaldo. **8** audita un ZIP de Android antes de una actualización que podría sustituir el arranque, las tablas o los volúmenes.
+Option **7** restores the original GPT copies if option **3** finished and Android formatting has yet to begin. After formatting, data recovery requires your Android backup. Option **8** inspects an Android ROM ZIP offline for updates that could replace boot files, tables or volumes.
 
 ## iOS 18.6.2
 
-**9** construye un candidato de arranque experimental a partir del XNU, los dos APFS de arranque, la imagen de Recovery y las tablas XTBL locales. El ensayo de iOS 18 guardó System y Data aislados en el almacenamiento de Android. Sus mapas dependen de sus archivos fijados y de esa instalación. Consulta [la guía de iOS 18](../ios18/README.md) antes de usar esta opción.
+Option **9** packages an experimental iOS 18 boot image on the computer. Use the published `ipocos-ios18-loader.img` or compile the loader locally. Bring a compatible Duchamp XNU, the boot APFS volumes, the Recovery kernel and the XTBL maps for your device. The iOS 18 trial used separately mapped files in Android storage. See the [iOS 18 guide](../ios18/README.md) for those inputs. Running iOS 18 alongside the 50/50 iOS 16 install remains unverified.
 
-El menú de instalación 50/50 usa el perfil de iOS 16. Empaquetar iOS 18 es una operación local independiente. La convivencia de iOS 18 con el selector 50/50 no se ha validado.
+## Verification
 
-## Verificación
-
-En el ordenador se puede ejecutar `python3 -m unittest discover -s tests`. La reproducción del GPT y del paquete de iOS 16 se comparó con las salidas del ensayo anterior. El nuevo asistente aún necesita una instalación completa en otro teléfono para verificar la secuencia de escrituras y el arranque.
+Run `python3 -m unittest discover -s tests` on the host. The original GPT and stage were reproduced offline, and the portable selector was bound to a compatible Android boot and the archived iOS 16 stage. The assembled image was decompressed and its original Android kernel and local iOS map were checked. End-to-end hardware testing of this release still requires a phone.

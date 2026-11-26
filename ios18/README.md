@@ -1,15 +1,19 @@
 # iOS 18.6.2 · 22G100
 
-El port de iOS 18 usa XNU `11215.81.4` y su propio cargador, perfil de arranque y configuración de espacio de usuario. La revisión base y el SHA-256 del parche de hardware están en [sources.json](../sources.json). La [bitácora hasta v27](progress.md) detalla los ensayos de pantalla, audio, Wi-Fi, Bluetooth y almacenamiento.
+The iOS 18 port uses XNU `11215.81.4` with its own boot loader, profile and user-space configuration. It reached SpringBoard, WPA2 association and IPv4, demonstrated both stock wallpaper asset variants, and produced audible speaker output during the v26 trial. Audio continuity and Bluetooth pairing remained open. [Hardware results](../docs/hardware-results.md#ios-1862) · [Revision history through v27](progress.md)
 
-- [Cargador](loader/) y [compilación del cargador](build-loader.sh).
-- [Recetas de extracción y empaquetado](reference-recipes/) y [herramientas de diagnóstico](tools/).
-- [Overlay de referencia](overlay-config/) y [manifiesto del IPSW](firmware.json).
+- [Loader sources](loader/) and [loader build script](build-loader.sh).
+- [Extraction and packaging recipes](reference-recipes/) and [diagnostic tools](tools/).
+- [Reference overlay configuration](overlay-config/), [IPSW build](firmware.json) and [source bases and checksums](../sources.json).
 
-Los scripts de referencia se ejecutaban con Clang, LLD o Zig, Xcode y dependencias de compilación HakiOS. Las rutas de entrada se adaptan a la instalación local. Los cambios de hardware pueden revisarse con `git apply --check` sobre la base XNU especificada. Ese parche parcial y las recetas documentan el port, cuya compilación integral en otro equipo sigue pendiente.
+The reference scripts used Clang, LLD or Zig, Xcode and HakiOS build dependencies. The hardware patch can be inspected with `git apply --check` against its specified XNU base. A complete rebuild from the stock IPSW requires additional parts from the original port environment.
 
-## Empaquetar desde el menú
+## Package with the installer
 
-Usa la opción **9** de `python3 ipocos.py` desde el repositorio. Aporta el kernel XNU de `duchamp`, un `md0.apfs` del perfil, el overlay Redwood como `md1.apfs`, la Image ARM64 de Recovery y los XTBL actuales de System y Data. Los [scripts de referencia](reference-recipes/) muestran cómo el ensayo puso el System y el HFS+ de iOS 18 en archivos separados, fijó las extensiones y comprobó sus hashes y posiciones. Usa el perfil de arranque y el almacenamiento de la misma prueba al generar esas tablas.
+1. Download `ipocos-ios18-loader.img` and `SHA256SUMS` from the [GitHub release](https://github.com/SuperProgramer64/iPocOS/releases/tag/v0.1.0-alpha), or build the loader locally with `sh ios18/build-loader.sh OUTPUT` and Clang plus LLD or Zig.
+2. Run `python3 ipocos.py` and select **9**. Drop the raw loader and enter its SHA-256. Leave the loader prompt blank to compile locally.
+3. Provide your locally built Duchamp XNU, profile-matched `md0.apfs`, your Redwood `md1.apfs` overlay, the uncompressed ARM64 Image from compatible Recovery, and the current System and Data XTBL maps. Use your own original IPSW as the firmware input for that build.
 
-La opción **9** genera una imagen Android boot v4 en la carpeta de trabajo y comprueba los componentes tras descomprimirla. El arranque físico de esa imagen requiere la cadena de confianza de tu ROM y un plan de recuperación. Esta etapa no escribe al teléfono.
+The [reference recipes](reference-recipes/) show how the hardware trial placed System and HFS+ Data in separate files, kept their physical extents stable, and verified their offsets and hashes. Use maps from the same storage layout that will run the trial.
+
+The option writes an experimental Android boot v4 candidate in the working directory and checks the packaged components after decompression. This step runs offline. Any hardware deployment still depends on the trust chain and Recovery setup for that ROM.

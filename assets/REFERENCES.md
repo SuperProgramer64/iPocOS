@@ -1,8 +1,8 @@
-# Referencias del banner
+# Banner references
 
-Banner generado con ImageGen para el README de iPocOS. El encargo visual fue presentar un POCO X6 Pro negro de frente y de espaldas, con la manzana blanca sobre la pantalla negra de arranque, y el fondo de iOS 16 difuminado hacia negro.
+The iPocOS banner is a generated illustration of the front and back of a black POCO X6 Pro, with the white Apple boot mark and an iOS 16 wallpaper-inspired background fading to black.
 
-- Diseño del POCO X6 Pro negro. [Ficha de Xiaomi](https://www.mi.com/global/product/poco-x6-pro/specs/) · [Referencia frontal y trasera](https://www.claroshop.com/producto/17298175/celular-xiaomi-poco-x6-pro-5g-256gb-8gb-black)
-- Curvas y paleta del fondo oscuro de iOS 16. [Referencia del fondo](https://osxdaily.com/2022/06/10/get-the-ios-16-default-wallpaper/)
+- Black POCO X6 Pro design. [Xiaomi specifications](https://www.mi.com/global/product/poco-x6-pro/specs/) · [Front and rear reference](https://www.claroshop.com/producto/17298175/celular-xiaomi-poco-x6-pro-5g-256gb-8gb-black)
+- The curves and palette of the dark iOS 16 wallpaper. [Wallpaper reference](https://osxdaily.com/2022/06/10/get-the-ios-16-default-wallpaper/)
 
-La ilustración es editorial. Las marcas pertenecen a sus respectivos titulares.
+Trademarks belong to their respective owners.
