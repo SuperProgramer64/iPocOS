@@ -31,7 +31,9 @@ Research checked on November 26, 2026.
 | [HakiOS Alioth](https://github.com/xiongnemo/hakios-alioth#games) | GPU-backed iOS gaming on a POCO F3 with Adreno 650. The project reports Minecraft PE in a world at 60 fps and The Sims 3 Ambitions in-game at 62 fps using OpenGL ES. |
 | [HakiOS Redwood FAQ](https://hackios-web.vercel.app/en/faq) | GPU-backed system composition on a Snapdragon POCO. The FAQ does not claim game support for that configuration. |
 | [UniXNU AdrenoMetal](https://github.com/UniXNU/AdrenoMetal) | GPU composition verified on the Xiaomi Pad 6S Pro's Adreno 740, using a Metal frontend and Vulkan/Turnip. |
-| [Open Mapple](https://github.com/open-mapple/manifest) and [MaliMetal](https://github.com/Nik300/viva-gpu) | Closely related MediaTek/Mali work, including iOS 16 graphics over Mesa and AIR-to-NIR translation. The project pages reviewed did not show a GTA: San Andreas gameplay capture. |
+| [Redfin / ios-redfin](https://github.com/DenialOfGravity/ios-redfin) | iOS 16.7.16 on the Pixel 5 with an Adreno 620. Its SweetMetal2 work and FPC integration served as references. |
+| [VivaOS / ios-viva](https://github.com/Nik300/ios-viva/tree/viva) and [Viva GPU / MaliMetal](https://github.com/Nik300/viva-gpu) | The Redmi Note 11 Pro 4G port runs iOS 16.7.16 on MediaTek with a Mali-G57. Its separate graphics driver informed iPocOS's direct Metal path. |
+| [Open Mapple](https://github.com/open-mapple/manifest) | Related MediaTek/Mali XNU work, including iOS graphics over Mesa and AIR-to-NIR translation. |
 | [Bergamota / Chlorophyll](https://github.com/ry-diffusion/Chlorophyll) | An iOS 18 Metal driver for the POCO F1's Adreno 630 using AIR, NIR and freedreno. |
 | [touchHLE](https://touchhle.org/faq.html) and [Cycada](https://www.cs.columbia.edu/~alduaij/pubs/cycada-graphics-middleware.pdf) | Earlier work running iOS applications on other platforms through emulation or binary compatibility. |
 
