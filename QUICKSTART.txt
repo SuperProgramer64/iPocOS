@@ -1,0 +1,100 @@
+iPocOS quick start for POCO X6 Pro
+
+Use a 512 GB POCO X6 Pro (duchamp) with an unlocked bootloader and compatible OrangeFox. A clean install erases Android data. Back it up and make sure you can enter Recovery without slot B.
+
+STEP 1 - Download the firmware
+
+iPhone X, iOS 16.7.16 (20H392), for the Android/iOS 16 dual boot
+https://updates.cdn-apple.com/2025FallFCS/fullrestores/122-77006/1158E502-D76D-4226-AA06-ED5E30CD1111/iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw
+
+iPhone 14 Pro Max, iOS 18.6.2 (22G100), for the separate iOS 18 experiment
+https://updates.cdn-apple.com/2025SummerFCS/fullrestores/093-20845/DFD01253-8EB9-43F4-B5B9-4EF6A59661AA/iPhone15,3_18.6.2_22G100_Restore.ipsw
+
+Click the Apple link you need, or download that version in Terminal.
+
+mkdir -p "$HOME/ipocos-downloads"
+cd "$HOME/ipocos-downloads"
+
+For iOS 16
+curl -fL -C - -O 'https://updates.cdn-apple.com/2025FallFCS/fullrestores/122-77006/1158E502-D76D-4226-AA06-ED5E30CD1111/iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw'
+
+For iOS 18
+curl -fL -C - -O 'https://updates.cdn-apple.com/2025SummerFCS/fullrestores/093-20845/DFD01253-8EB9-43F4-B5B9-4EF6A59661AA/iPhone15,3_18.6.2_22G100_Restore.ipsw'
+
+You do not need either iPhone. The IPSW is Apple's original firmware. To build the POCO image, you also need a matching Duchamp boot payload (.bin), System APFS and Data HFS+ from a compatible port build. If you only have the IPSW, stop here. The published source alone cannot yet generate all three.
+
+STEP 2 - Get the tools and selector
+
+On macOS with Homebrew
+brew install git python lz4
+brew install --cask android-platform-tools
+
+On Ubuntu or Debian
+sudo apt update
+sudo apt install git python3 adb fastboot lz4
+
+Download ipocos-dualboot-selector.img and SHA256SUMS from the release.
+https://github.com/SuperProgramer64/iPocOS/releases/tag/v0.1.0-alpha
+
+STEP 3 - Get your original Android boot_b
+
+Connect the phone in OrangeFox and run these commands. Find the device marked recovery and use its serial below. Confirm the first check says duchamp and the second says 0 before running the backup command.
+
+mkdir -p "$HOME/ipocos-downloads"
+adb devices -l
+SERIAL='REPLACE_WITH_YOUR_ADB_SERIAL'
+adb -s "$SERIAL" shell getprop ro.product.device
+adb -s "$SERIAL" shell id -u
+
+test ! -e "$HOME/ipocos-downloads/boot_b-original.img" && adb -s "$SERIAL" exec-out 'dd if=/dev/block/by-name/boot_b bs=4M count=16 2>/dev/null' > "$HOME/ipocos-downloads/boot_b-original.img"
+wc -c "$HOME/ipocos-downloads/boot_b-original.img"
+shasum -a 256 "$HOME/ipocos-downloads/boot_b-original.img"
+
+The backup should be 67108864 bytes. Keep its SHA-256. Use the original boot_b from the Android ROM installed in slot B.
+
+STEP 4 - Build your flashable candidate
+
+cd "$HOME"
+git clone https://github.com/SuperProgramer64/iPocOS.git
+cd iPocOS
+python3 ipocos.py --work "$HOME/ipocos-work"
+
+Choose 1 to read your GPT and plan the 50/50 split. Keep an external copy of gpt-original.
+
+Choose 2 and drop these files in order when prompted.
+First, the selector .img and its SHA-256 from the release.
+Second, your Duchamp iOS 16 .bin and its SHA-256.
+Third, the matching System APFS.
+Fourth, the matching Data HFS+, raw or gzip. The reference size is 128 GiB uncompressed.
+Fifth, your original Android boot_b and its SHA-256.
+
+The result is ~/ipocos-work/imagenes/boot_b-candidato.img. If your ROM uses AVB, sign the candidate with your ROM's trusted AVB chain before installing. The menu checks the signature with the corresponding public key.
+
+STEP 5 - Install from OrangeFox
+
+Use the same workspace and run options 3, 4, 5 and 6 in this order.
+3 applies the GPT and restarts Recovery.
+4 formats the Android half and erases Android user data.
+5 writes and verifies the iOS 16 volumes and boot payload.
+6 saves the original boot_b and installs the selector.
+
+When option 6 finishes, select slot B in Recovery and reboot. If Recovery cannot change slots, use Fastboot.
+
+adb -s "$SERIAL" reboot bootloader
+fastboot devices -l
+FB_SERIAL='REPLACE_WITH_YOUR_FASTBOOT_SERIAL'
+fastboot -s "$FB_SERIAL" getvar product
+
+Continue only if product is duchamp.
+
+fastboot -s "$FB_SERIAL" set_active b
+fastboot -s "$FB_SERIAL" getvar current-slot
+fastboot -s "$FB_SERIAL" reboot
+
+Check that current-slot says b. Test Android, iOS 16 and Recovery from the selector. For GPT recovery, see the full guide.
+https://github.com/SuperProgramer64/iPocOS/blob/main/selector/DUALBOOT.md
+
+OPTIONAL - iOS 18
+
+Option 9 builds an experimental iOS 18 candidate on the computer. It needs the release's iOS 18 loader, Duchamp XNU, two boot APFS images, the Recovery kernel and your own System/Data maps. Follow its separate guide.
+https://github.com/SuperProgramer64/iPocOS/blob/main/ios18/README.md
