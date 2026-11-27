@@ -48,6 +48,16 @@ def find_reader(work):
     return str(installed)
 
 
+def volume_root(mount):
+    # Apple restore containers store the filesystem and a separate private directory.
+    # macOS and 7-Zip expose the filesystem root directly. apfs-fuse exposes both.
+    if not (mount / "System").exists() and (mount / "private-dir").is_dir():
+        tree = mount / "root"
+        if not tree.is_symlink() and (tree / "System/Library").is_dir():
+            return tree
+    return mount
+
+
 @contextmanager
 def mounted(image, directory, reader):
     directory.mkdir()
@@ -63,7 +73,7 @@ def mounted(image, directory, reader):
                     detail = log.read().decode("utf-8", "replace").strip()
                     raise ValueError(f"Linux could not mount Apple firmware volume {image.name}. {detail}")
                 time.sleep(0.1)
-            yield directory
+            yield volume_root(directory)
         finally:
             if directory.is_mount():
                 subprocess.run(["fusermount3", "-u", str(directory)], check=True, timeout=30)
