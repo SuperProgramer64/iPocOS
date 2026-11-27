@@ -222,8 +222,12 @@ def build_volumes(volumes, output, temp):
         if not source.source:
             continue
         job = plistlib.loads(Path(source.source).read_bytes())
+        job["StandardErrorPath"] = "/dev/console"
+        job.pop("_LimitLoadToDeviceTree", None)
         if name == "com.apple.bluetoothd.plist":
             args = job.get("ProgramArguments", [])
+            job.setdefault("EnvironmentVariables", {})["BT_HCI_TRANSPORT"] = "H4:POSIX:com.apple.uart.bluetooth,115200"
+            job["ThrottleInterval"] = 15
             job["Program"] = "/redwood/bin/btlaunch"
             job["ProgramArguments"] = [job["Program"], *args]
         if name == "com.apple.BlueTool.plist":
