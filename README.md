@@ -15,15 +15,17 @@ Other ports have also run 3D iOS games on Android hardware. The POCO F3 port doc
 
 ## Downloads and installation
 
-- [GitHub release and SHA-256 checksums](https://github.com/SuperProgramer64/iPocOS/releases/tag/v0.1.0-alpha). The two `.img` files are inputs for local packaging. Use the installer to assemble a final boot image for your ROM and storage layout.
-- [Quick start with commands and Apple IPSW downloads](QUICKSTART.txt). Plain text for the 512 GB POCO X6 Pro.
-- [Android + iOS 16 dual-boot guide](selector/DUALBOOT.md). Run `python3 ipocos.py` for the guided 50/50 partition plan, local image assembly, Recovery installation and readback checks.
-- [iOS 18 experimental packaging guide](ios18/README.md). Installation alongside the iOS 16 50/50 layout still requires hardware validation.
-- [Selector build instructions](selector/BUILD.md) and [kernel source bases](sources.json). The XNU patches and recipes preserve substantial work from both branches. A complete build from a clean checkout and an original IPSW still requires components from the original port environment.
+Start on a Mac with the iPhone X iOS 16.7.16 IPSW and a 512 GB POCO X6 Pro.
+Run `./install.command` and drop the IPSW into Terminal. The installer builds
+System and clean Data locally, reads the phone's Android boot in OrangeFox,
+and guides you through the 50/50 install. A clean install erases Android data.
+The rebuilt profile still needs a complete test on a physical POCO.
 
-Bring your own Android ROM and get the original IPSW from Apple. [iOS 16 firmware reference](ios16/firmware.json) · [iOS 18 firmware reference](ios18/firmware.json)
-
-The local port build provides the kernel, overlay, and compatible volume images used by the installer.
+- [Plain-text quick start and Apple download](QUICKSTART.txt)
+- [Recovery, backups and manual installation](selector/DUALBOOT.md)
+- [Historical selector and loader templates](https://github.com/SuperProgramer64/iPocOS/releases/tag/v0.1.0-alpha)
+- [Separate iOS 18 experimental guide](ios18/README.md)
+- [Selector source build](selector/BUILD.md) and [XNU source revisions](sources.json)
 
 ## Credits
 

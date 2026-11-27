@@ -28,6 +28,11 @@ class DualBoot(unittest.TestCase):
         with self.assertRaises(ValueError):
             ipocos.validate_ranges(dict(stage, data_marker_offset_bytes=12288), 20480)
 
+    def test_avb_footer_does_not_decide_if_unlocked_device_requires_signing(self):
+        self.assertTrue(ipocos.boot_needs_signature(True, unlocked=False, accepts_unsigned=True))
+        self.assertTrue(ipocos.boot_needs_signature(True, unlocked=True, accepts_unsigned=False))
+        self.assertFalse(ipocos.boot_needs_signature(True, unlocked=True, accepts_unsigned=True))
+
     def test_boot_readback_check_rejects_avb_overwriting_kernel(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "boot.img"

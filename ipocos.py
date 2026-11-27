@@ -4,7 +4,9 @@ import argparse
 import gzip
 import hashlib
 import json
+import lzma
 import os
+import plistlib
 import re
 import shlex
 import shutil
@@ -15,6 +17,9 @@ import tempfile
 import zlib
 from pathlib import Path
 import importlib.util
+import zipfile
+
+from tools import ipsw_build
 
 ROOT = Path(__file__).resolve().parent
 SELECTOR = ROOT / "selector"
@@ -249,10 +254,18 @@ def build_images(work):
     data = ask_path("Drop the iOS 16 Data HFS+ (raw or .gz).")
     stock_b = ask_path("Drop the original 64 MiB boot_b from your slot B Android ROM.")
     check = input("Original boot_b SHA-256 from a trusted backup or source\n> ").strip().lower()
+    stage_images(work, template, boot, boot_check, system, data, stock_b, check)
+
+
+def stage_images(work, template, boot, boot_check, system, data, stock_b, check, *, accepts_unsigned=False):
     require(measure(stock_b, BOOT_BYTES)[0] == check, "Original boot_b SHA-256 mismatch.")
     _, _, signed = boot_content(stock_b)
     images = work / "imagenes"
     stage_dir = work / "ios16-stage"
+    if stage_dir.exists():
+        require(accepts_unsigned and not (work / "inputs.json").exists(),
+                "This work folder already has a staged installation.")
+        shutil.rmtree(stage_dir)
     stage_command = [sys.executable, str(SELECTOR / "prepare-ios16-volume.py"),
                      str(work / "gpt-propuesto/layout.json"), str(boot), str(system), str(stage_dir)]
     if boot_check:
@@ -278,12 +291,100 @@ def build_images(work):
                     "--template-sha256", template_sha], check=True)
     save_json(work / "inputs.json", {
         "system": str(system), "system_sha": system_sha, "data": str(data), "data_sha": data_sha,
-        "stock_b_sha": check, "avb_required": signed, "stage_sha": stage["sha256"],
+        "stock_b_sha": check, "stock_has_avb_footer": signed, "accepts_unsigned": accepts_unsigned,
+        "stage_sha": stage["sha256"],
         "candidate": str(dest), "candidate_sha": measure(dest, BOOT_BYTES)[0],
     })
     print(f"Candidate boot_b: {dest}")
-    if signed:
-        print("Sign the candidate with your ROM's trusted AVB chain and verify the signature before installing.")
+    if signed and not accepts_unsigned:
+        print("If your ROM requires a signature for modified boot images, use its trusted AVB chain.")
+
+
+def connected_recovery():
+    adb = os.environ.get("ADB", "adb")
+    require(shutil.which(adb), "Install ADB with brew install --cask android-platform-tools.")
+    rows = subprocess.check_output([adb, "devices"], text=True).splitlines()
+    serials = [row.split()[0] for row in rows if re.fullmatch(r"[A-Za-z0-9_.:-]+\s+recovery", row.strip())]
+    require(len(serials) == 1, "Connect exactly one POCO in OrangeFox with ADB enabled.")
+    device = Recovery(serials[0])
+    device.identify()
+    return device
+
+
+def prepare_guided_selector(device, work):
+    firmware = work / "firmware"
+    if not (work / "gpt-original").exists():
+        snapshot_and_plan(device, work)
+    check_plan(device, work, "gpt-original")
+    backup = work / "boot_b-original.img"
+    node = device.node("boot_b")
+    require(int(device.shell(f"blockdev --getsize64 {node}")) == BOOT_BYTES, "Unexpected boot_b size.")
+    stock_sha = device.range_sha(node, 0, BOOT_BYTES)
+    if not backup.exists():
+        candidate = backup.with_suffix(".part")
+        with candidate.open("wb") as target:
+            subprocess.run([*device.adb, "exec-out", f"dd if={node} bs=4M count=16"], stdout=target,
+                           check=True, timeout=120)
+        require(measure(candidate, BOOT_BYTES)[0] == stock_sha, "Could not save a verified boot_b backup.")
+        candidate.replace(backup)
+    require(measure(backup, BOOT_BYTES)[0] == stock_sha, "The saved Android boot_b belongs to another installation.")
+    bind_guided_selector(work, firmware, backup, stock_sha)
+
+
+def bind_guided_selector(work, firmware, backup, stock_sha):
+    tool = os.environ.get("LZ4") or shutil.which("lz4")
+    require(tool, "Install LZ4 with brew install lz4.")
+    spec = importlib.util.spec_from_file_location("portable_boot", SELECTOR / "portable_boot.py")
+    portable = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(portable)
+    _, kernel = portable.unpack(backup, tool)
+    core = lzma.decompress((ipsw_build.KIT / "duchamp-core.xz").read_bytes())
+    overlay = (firmware / "redwood.apfs").read_bytes()
+    system = firmware / "system.apfs"
+    with system.open("rb") as stream:
+        header = stream.read(BLOCK)
+    payload = ipsw_build.assemble_payload(core, overlay, kernel, header, system.stat().st_size)
+    boot = firmware / "duchamp.bin"
+    boot.write_bytes(payload)
+    template = firmware / "selector.img"
+    stage_images(work, (template, measure(template)[0]), boot, hashlib.sha256(payload).hexdigest(),
+                 system, firmware / "data.hfs", backup, stock_sha, accepts_unsigned=True)
+
+
+def unlocked_bootloader(device):
+    flash = device.shell("getprop ro.boot.flash.locked")
+    vbmeta = device.shell("getprop ro.boot.vbmeta.device_state")
+    return flash != "1" and vbmeta != "locked" and (flash == "0" or vbmeta == "unlocked")
+
+
+def boot_needs_signature(has_footer, *, unlocked, accepts_unsigned):
+    return has_footer and not (unlocked and accepts_unsigned)
+
+
+def guided_install(work):
+    device = connected_recovery()
+    require(unlocked_bootloader(device), "OrangeFox must report an unlocked bootloader.")
+    if not (work / "inputs.json").is_file():
+        prepare_guided_selector(device, work)
+    select_boot(work, device)
+    check_recovery_format(device)
+    print(f"Keep an external copy of {work / 'gpt-original'} and {work / 'boot_b-original.img'}.")
+    print("The clean install repartitions the phone and erases Android user data.")
+    confirm("INSTALL AND ERASE ANDROID")
+    if not (work / "formato-iniciado").exists() and device.snapshot() == gpt_files(work / "gpt-original"):
+        change_gpt(device, work, confirmed=True)
+        input("Wait for OrangeFox to restart, then press Enter.\n> ")
+        device = connected_recovery()
+    if not (work / "android-formateado").is_file():
+        format_android(device, work, confirmed=True)
+    if not (work / "ios-verificado").is_file():
+        install_ios(device, work, confirmed=True)
+    install_selector(device, work, confirmed=True)
+    if input("Type BOOT to select slot B and reboot, or press Enter to stay in OrangeFox.\n> ").strip() == "BOOT":
+        require(device.shell("command -v bootctl"), "Select slot B in OrangeFox, then reboot.")
+        device.shell("bootctl set-active-boot-slot 1")
+        require(device.shell("bootctl get-active-boot-slot") == "1", "Could not verify slot B. Stay in OrangeFox.")
+        device.run("reboot")
 
 
 def prepared(work):
@@ -306,23 +407,37 @@ def prepared(work):
     return layout, inputs, rows
 
 
-def select_boot(work):
+def select_boot(work, device=None):
     inputs = read_json(work / "inputs.json")
     candidate = Path(inputs["candidate"])
     require(measure(candidate, BOOT_BYTES)[0] == inputs["candidate_sha"], "The candidate boot_b has changed.")
     record = work / "boot-b-final.json"
     previous = read_json(record) if record.is_file() else None
+    has_footer = inputs.get("stock_has_avb_footer", inputs.get("avb_required", False))
+    accepts_unsigned = inputs.get("accepts_unsigned", False)
+    unlocked = accepts_unsigned and device is not None and unlocked_bootloader(device)
     if previous:
         final = Path(previous["path"])
-    elif inputs["avb_required"]:
-        final = ask_path("Drop the signed boot_b after checking it with your ROM's public key.")
+    elif has_footer or unlocked:
+        choice = "SIGN"
+        if unlocked:
+            print("Android Verified Boot (AVB) checks boot images. Your bootloader is unlocked.")
+            print("If your ROM accepts custom boot images without an AVB signature, press Enter.")
+            choice = input("If your ROM requires a trusted AVB signature, type SIGN.\n> ").strip().upper()
+            require(choice in ("", "SIGN"), "Choose Enter or SIGN to continue.")
+        if choice == "SIGN":
+            final = ask_path("Drop the boot_b signed with your ROM's trusted AVB key.")
+        else:
+            final = candidate
     else:
         final = candidate
     candidate_header, candidate_kernel, _ = boot_content(candidate)
     final_header, final_kernel, signed = boot_content(final)
     require(final_header == candidate_header and final_kernel == candidate_kernel,
             "The final boot_b differs from the generated selector.")
-    require(not inputs["avb_required"] or signed, "Your ROM requires an AVB-signed image.")
+    require(signed or not boot_needs_signature(has_footer, unlocked=unlocked,
+                                               accepts_unsigned=accepts_unsigned),
+            "Supply a boot image signed by your ROM's trusted AVB chain.")
     digest = measure(final, BOOT_BYTES)[0]
     if previous:
         require(digest == previous["sha256"], "The final boot_b has changed since the initial checks.")
@@ -358,7 +473,7 @@ def load_layout(work):
     return expected
 
 
-def change_gpt(device, work, restore=False):
+def change_gpt(device, work, restore=False, *, confirmed=False):
     original = work / "gpt-original"
     proposal = work / "gpt-propuesto"
     layout, inputs, _ = prepared(work)
@@ -372,10 +487,12 @@ def change_gpt(device, work, restore=False):
         require(int(device.shell(f"blockdev --getsize64 {boot_node}")) == BOOT_BYTES
                 and device.range_sha(boot_node, 0, BOOT_BYTES) == inputs["stock_b_sha"],
                 "The current boot_b must match the original ROM backup.")
-        select_boot(work)
-        print("This change halves Android storage. The clean install erases your Android data.")
-        print("Back up your Android data and keep an independent route to Recovery.")
-    confirm("RESTORE GPT" if restore else "APPLY GPT AND WIPE ANDROID")
+        select_boot(work, device)
+        if not confirmed:
+            print("This change halves Android storage. The clean install erases your Android data.")
+            print("Back up your Android data and keep an independent route to Recovery.")
+    if not confirmed:
+        confirm("RESTORE GPT" if restore else "APPLY GPT AND WIPE ANDROID")
     device.unmount_data()
 
     def write_copy(folder, name):
@@ -424,16 +541,21 @@ def check_f2fs(device, node, capacity):
                 "F2FS exceeds the new partition boundary or formatting failed.")
 
 
-def format_android(device, work):
-    layout, _, _ = prepared(work)
-    nodes = target_nodes(device, work, layout)
-    require(not (work / "android-formateado").exists(), "Android has already been formatted in this session.")
+def check_recovery_format(device):
     fstab = device.shell("cat /etc/recovery.fstab")
     require("hakios16" not in fstab and any(
         line.split()[:3] == ["/dev/block/by-name/userdata", "/data", "f2fs"]
         for line in fstab.splitlines()
     ), "Recovery's fstab does not declare the expected userdata format.")
-    confirm("FORMAT ANDROID")
+
+
+def format_android(device, work, *, confirmed=False):
+    layout, _, _ = prepared(work)
+    nodes = target_nodes(device, work, layout)
+    require(not (work / "android-formateado").exists(), "Android has already been formatted in this session.")
+    check_recovery_format(device)
+    if not confirmed:
+        confirm("FORMAT ANDROID")
     device.unmount_data()
     (work / "formato-iniciado").touch()
     print(device.shell("twrp format data", timeout=1200))
@@ -443,7 +565,7 @@ def format_android(device, work):
     print("Both F2FS superblocks fit in the Android partition.")
 
 
-def install_ios(device, work):
+def install_ios(device, work, *, confirmed=False):
     layout, _, rows = prepared(work)
     nodes = target_nodes(device, work, layout)
     require((work / "android-formateado").is_file(), "Format and verify the Android partition first.")
@@ -451,7 +573,8 @@ def install_ios(device, work):
     device.check_unmounted(nodes["ios"])
     for path, _, size, digest in rows:
         require(measure(path, size)[0] == digest, f"Input image has changed: {path.name}")
-    confirm("RESTORE IOS 16")
+    if not confirmed:
+        confirm("RESTORE IOS 16")
     for path, offset, size, digest in rows:
         device.write(path, nodes["ios"], offset, size, digest)
     check_plan(device, work, "gpt-propuesto")
@@ -459,13 +582,13 @@ def install_ios(device, work):
     print("iOS 16 passed readback verification. The next step installs the selector.")
 
 
-def install_selector(device, work):
+def install_selector(device, work, *, confirmed=False):
     layout, inputs, rows = prepared(work)
     nodes = target_nodes(device, work, layout)
     require((work / "ios-verificado").is_file(), "Restore and verify iOS first.")
     for _, offset, size, digest in (rows[0], rows[1], rows[3]):
         require(device.range_sha(nodes["ios"], offset, size) == digest, "The iOS partition contents have changed.")
-    final, digest = select_boot(work)
+    final, digest = select_boot(work, device)
     node = device.node("boot_b")
     current = device.range_sha(node, 0, BOOT_BYTES)
     backup = work / "boot_b-original.img"
@@ -481,7 +604,8 @@ def install_selector(device, work):
         require(measure(temp, BOOT_BYTES)[0] == current, "Could not save a verified boot_b backup.")
         temp.replace(backup)
     require(measure(backup, BOOT_BYTES)[0] == current, "The boot_b backup does not match.")
-    confirm("INSTALL BOOT_B")
+    if not confirmed:
+        confirm("INSTALL BOOT_B")
     try:
         device.write(final, node, 0, BOOT_BYTES, digest)
     except (Exception, KeyboardInterrupt):
@@ -543,8 +667,28 @@ def main():
     print("iPocOS · POCO X6 Pro · Android + iOS 16.7.16 · clean install")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, help="Local working directory for this installation.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--guided", action="store_true", help="Prepare an iPhone X IPSW and open the guided installer.")
+    mode.add_argument("--prepare", type=Path, metavar="IPSW", help="Build the iOS volumes on a Mac without a phone.")
     config = parser.parse_args()
+    if config.prepare:
+        work = (config.work or Path.home() / "ipocos-work").resolve()
+        ipsw_build.build_firmware(config.prepare, work / "firmware")
+        print(f"System and clean Data are ready in {work}. Open the guided installer to continue.")
+        return
+    if config.guided and config.work is None:
+        entered = input("Press Enter to use ~/ipocos-work, or drag a different work folder here.\n> ").strip()
+        config.work = input_path(entered) if entered else Path.home() / "ipocos-work"
     work = (config.work or ask_path("Drop or enter the path to a working directory on this computer.")).resolve()
+    if config.guided:
+        if not (work / "firmware" / "selector.img").is_file():
+            print("Use a Mac APFS volume with at least 25 GB free for the work folder.")
+            ipsw = ask_path("Drag the original iPhone X iOS 16.7.16 IPSW here, then press Enter.")
+            ipsw_build.build_firmware(ipsw, work / "firmware")
+        print("iOS files are ready. Connect the POCO in OrangeFox when you want to install.")
+        if input("Press Enter to finish on this Mac, or type INSTALL to continue on the phone.\n> ").strip() == "INSTALL":
+            guided_install(work)
+        return
     work.mkdir(parents=True, exist_ok=True)
     device = None
     actions = {
@@ -586,3 +730,6 @@ if __name__ == "__main__":
         main()
     except (KeyboardInterrupt, EOFError):
         sys.exit(1)
+    except (OSError, ValueError, KeyError, AssertionError, RuntimeError, subprocess.SubprocessError,
+            zipfile.BadZipFile, plistlib.InvalidFileException) as error:
+        sys.exit(f"iPocOS stopped. {error}")

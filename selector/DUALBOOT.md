@@ -1,4 +1,6 @@
-# Install iPocOS with the terminal menu
+# Install iPocOS
+
+On a Mac, use the [quick start](../QUICKSTART.txt) and run `./install.command`. The guided installer accepts the original iPhone X IPSW and prepares the port locally. The numbered menu below is for manual installation with already prepared inputs.
 
 The guided clean install targets the **512 GB POCO X6 Pro** (`duchamp`) and the reference 4 KiB UFS layout. It divides the existing `userdata` space in half. Your installed Android ROM uses a new F2FS `userdata`, and iOS 16 uses a separate `hakios16` partition. The selector is installed in `boot_b` and offers Android, iOS 16 and Recovery.
 
@@ -19,7 +21,7 @@ Use Python 3.10+, ADB, LZ4 and a local working directory on macOS or Linux. The 
 
 Get the original iPhone X IPSW for build `20H392` from Apple. [Firmware reference](../ios16/firmware.json)
 
-A stock IPSW provides Apple's firmware inputs. The compatible Duchamp port build produces the kernel, overlay and three iOS inputs above. The published partial XNU patches and reference recipes still depend on pieces from the original port environment, so a fresh IPSW alone cannot reproduce a complete installation today.
+The guided Mac installer combines the original Apple firmware with the Duchamp components in this repository. The manual menu expects you to supply the prepared images listed above.
 
 The downloadable selector is a **raw ARM64 template** with empty storage metadata. Use it as input to option **2**. That step binds it to your GPT and iOS 16 payload, adds your Android kernel, and writes a 64 MiB Android boot v4 candidate. Flash the locally built and verified candidate through the workflow below.
 
