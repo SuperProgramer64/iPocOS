@@ -1,0 +1,62 @@
+name: Verify Linux IPSW installer
+on:
+  push:
+    branches:
+      - linux-installer-verification
+permissions:
+  contents: read
+jobs:
+  linux-ipsw:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install documented Ubuntu dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends git curl python3 lz4 adb fastboot android-sdk-platform-tools-common 7zip hfsprogs fuse3 libfuse3-dev libbz2-dev zlib1g-dev cmake build-essential
+          test -r /dev/fuse && test -w /dev/fuse
+          df -h "$RUNNER_TEMP"
+      - name: Run test suite
+        run: python3 -m unittest discover -s tests
+      - name: Prepare iOS 16.7.16 from the retail iPhone X IPSW
+        run: |
+          printf '\n\n' | ./install.sh --work "$RUNNER_TEMP/ipocos-work"
+      - name: Verify System, boot overlay, Data, and selector
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import plistlib
+          import struct
+          import subprocess
+          from tempfile import TemporaryDirectory
+          from tools import linux_firmware
+          work = Path(os.environ["RUNNER_TEMP"]) / "ipocos-work"
+          images = work / "firmware"
+          with TemporaryDirectory(dir=work) as temp:
+              reader = linux_firmware.find_reader(work)
+              with linux_firmware.mounted(images / "system.apfs", Path(temp) / "system", reader) as system:
+                  version = plistlib.loads((system / "System/Library/CoreServices/SystemVersion.plist").read_bytes())
+                  assert version["ProductVersion"] == "16.7.16"
+                  assert version["ProductBuildVersion"] == "20H392"
+                  assert (system / "sbin/launchd").read_bytes()[:4] == bytes.fromhex("cffaedfe")
+                  assert (system / "sbin/launchd.darwin").stat().st_size > 0
+                  assert os.readlink(system / "System/Library/LaunchDaemons") == "/redwood/LaunchDaemons"
+                  cache = system / "System/Cryptexes/OS/System/Library/Caches/com.apple.dyld"
+                  assert (cache / "dyld_shared_cache_arm64").open("rb").read(8) == b"dyld_v1 "
+                  assert (system / "private/etc/master.passwd").stat().st_size == 3000
+              with linux_firmware.mounted(images / "redwood.apfs", Path(temp) / "redwood", reader) as overlay:
+                  assert (overlay / "LaunchDaemons/com.apple.SpringBoard.plist").is_file()
+                  assert (overlay / "sbin/init").read_bytes()[:4] == bytes.fromhex("cffaedfe")
+          data = images / "data.hfs"
+          assert data.stat().st_size == 128 << 30
+          with data.open("rb") as stream:
+              stream.seek(1024)
+              assert stream.read(4) == b"HX\x00\x05"
+              assert int.from_bytes(stream.read(4), "big") & (1 << 13)
+              stream.seek(-4096, os.SEEK_END)
+              assert stream.read() == bytes(4096)
+          assert (images / "selector.img").read_bytes()[56:60] == b"ARMd"
+          print("Verified retail System, boot overlay, clean journaled HFS+ Data and selector on Ubuntu.")
+          PY
