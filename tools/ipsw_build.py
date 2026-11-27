@@ -19,6 +19,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 KIT = ROOT / "ios16" / "installer"
 GIB = 1 << 30
+BUILD_SPACE = 20 * GIB
 BLOCK = 4096
 
 
@@ -269,41 +270,80 @@ def build_volumes(volumes, output, temp):
     write_volume(writer, "System", system, output / "system.apfs")
 
 
+def verify_ipsw(ipsw, profile):
+    if ipsw.stat().st_size != profile["size"]:
+        raise ValueError("The original IPSW has an unexpected size.")
+    print("Verifying the original Apple firmware (SHA-256)...", flush=True)
+    digest = hashlib.sha256()
+    with ipsw.open("rb") as stream:
+        while chunk := stream.read(8 << 20):
+            digest.update(chunk)
+    if digest.hexdigest() != profile["sha256"]:
+        raise ValueError("The IPSW checksum differs from the matching Apple restore image.")
+
+
+def require_space(directory, needed):
+    if shutil.disk_usage(directory).free < needed:
+        raise ValueError(f"Choose a work folder with at least {(needed + GIB - 1) // GIB} GiB free.")
+
+
+def download_ipsw(profile, directory, *, reserve=0):
+    directory.mkdir(parents=True, exist_ok=True)
+    name = profile["url"].rsplit("/", 1)[-1]
+    ipsw = directory / name
+    partial = ipsw.with_suffix(".ipsw.part")
+    if ipsw.exists():
+        require_space(directory, reserve)
+        verify_ipsw(ipsw, profile)
+        return ipsw
+    have = partial.stat().st_size if partial.exists() else 0
+    require_space(directory, reserve + max(0, profile["size"] - have))
+    if have < profile["size"]:
+        print("Downloading the original iPhone X iOS 16.7.16 IPSW from Apple...", flush=True)
+        subprocess.run(["curl", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https",
+                        "--retry", "2", "--continue-at", "-", "--progress-bar", "--output", str(partial),
+                        profile["url"]], check=True)
+    try:
+        verify_ipsw(partial, profile)
+    except ValueError:
+        partial.unlink()
+        raise
+    partial.replace(ipsw)
+    return ipsw
+
+
 def build_firmware(ipsw, work):
     if sys.platform != "darwin":
         raise ValueError("Building from a retail IPSW requires macOS disk image and HFS+ tools.")
+    if work.exists():
+        raise ValueError(f"Choose a new work folder or use the prepared files in {work}.")
+    if not (shutil.which("7zz") or shutil.which("7z")):
+        raise ValueError("Install 7-Zip with brew install sevenzip, then reopen the installer.")
     profile = json.loads((ROOT / "ios16/firmware.json").read_text())
-    with zipfile.ZipFile(ipsw) as archive:
-        names = components(archive)
+    work.parent.mkdir(parents=True, exist_ok=True)
+    if ipsw is None:
+        ipsw = download_ipsw(profile, work.parent / "downloads", reserve=BUILD_SPACE)
+    else:
         if ipsw.stat().st_size != profile["size"]:
-            raise ValueError("The original IPSW has an unexpected size.")
-        print("Verifying the original Apple firmware...", flush=True)
-        digest = hashlib.sha256()
-        with ipsw.open("rb") as stream:
-            while chunk := stream.read(8 << 20):
-                digest.update(chunk)
-        if digest.hexdigest() != profile["sha256"]:
-            raise ValueError("The IPSW checksum differs from the matching Apple restore image.")
-        if work.exists():
-            raise ValueError(f"Choose a new work folder or use the prepared files in {work}.")
-        work.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".ipocos-", dir=work.parent) as staging:
-            staging = Path(staging)
-            output = staging / "ready"
-            output.mkdir()
-            if shutil.disk_usage(staging).free < sum(archive.getinfo(n).file_size for n in names) + (1 << 30):
-                raise ValueError("There is too little room to unpack the IPSW.")
-            with ExitStack() as mounts:
-                volumes = []
-                for index, name in enumerate(names):
-                    print(f"Opening Apple firmware volume {index + 1} of 3...", flush=True)
-                    image = staging / name
-                    with archive.open(name) as src, image.open("xb") as dst:
-                        shutil.copyfileobj(src, dst, 4 << 20)
-                    volumes.append((mounts.enter_context(mounted(image, staging / f"volume{index}")), image))
-                build_volumes(volumes, output, staging)
-            print("Formatting a new, empty iOS Data volume...", flush=True)
-            make_data(output / "data.hfs")
-            (output / "selector.img").write_bytes(lzma.decompress((KIT / "selector.xz").read_bytes()))
-            output.rename(work)
+            raise ValueError("Choose the original iPhone X iOS 16.7.16 (20H392) restore IPSW.")
+        require_space(work.parent, BUILD_SPACE)
+        verify_ipsw(ipsw, profile)
+    with zipfile.ZipFile(ipsw) as archive, tempfile.TemporaryDirectory(prefix=".ipocos-", dir=work.parent) as staging:
+        names = components(archive)
+        staging = Path(staging)
+        output = staging / "ready"
+        output.mkdir()
+        with ExitStack() as mounts:
+            volumes = []
+            for index, name in enumerate(names):
+                print(f"Opening Apple firmware volume {index + 1} of 3...", flush=True)
+                image = staging / name
+                with archive.open(name) as src, image.open("xb") as dst:
+                    shutil.copyfileobj(src, dst, 4 << 20)
+                volumes.append((mounts.enter_context(mounted(image, staging / f"volume{index}")), image))
+            build_volumes(volumes, output, staging)
+        print("Formatting a new, empty iOS Data volume...", flush=True)
+        make_data(output / "data.hfs")
+        (output / "selector.img").write_bytes(lzma.decompress((KIT / "selector.xz").read_bytes()))
+        output.rename(work)
     return work

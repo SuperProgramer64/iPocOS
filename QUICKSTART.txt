@@ -5,29 +5,32 @@ an Android ROM in slot B, compatible OrangeFox and a Mac.
 This clean install erases Android apps, settings and internal storage.
 Back up your files and check that you can open OrangeFox from slot A.
 
-1. Download the iPhone X iOS 16.7.16 IPSW from Apple.
-https://updates.cdn-apple.com/2025FallFCS/fullrestores/122-77006/1158E502-D76D-4226-AA06-ED5E30CD1111/iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw
-
-2. Install the tools in Terminal and start iPocOS.
-   Copy these commands into Terminal.
+1. Open Terminal and run these commands.
 brew install python lz4 sevenzip
 brew install --cask android-platform-tools
 git clone https://github.com/SuperProgramer64/iPocOS.git
 cd iPocOS
 ./install.command
 
-3. Press Enter for the default working folder and drag the IPSW into
-   Terminal. Press Enter. Allow about 25 GB free on a Mac APFS volume.
-   The installer makes System, an empty Data volume and the selector.
+2. Press Enter for the default work folder. Press Enter again to download
+   the iPhone X iOS 16.7.16 IPSW directly from Apple, or drag in a copy
+   you already have. The installer verifies it and prepares System and
+   an empty Data volume. Use an APFS volume with at least 26 GiB free for
+   the download and build, or 20 GiB if you already have the IPSW.
 
-4. Connect the POCO in OrangeFox, type INSTALL and follow the prompts.
-   The installer reads and backs up your Android boot and partition table,
-   prepares the 50/50 layout, and checks each write. Keep the two backups
-   outside the phone. Leave the cable connected during the writes.
+3. Connect the POCO in OrangeFox and type INSTALL. The installer backs up
+   the partition table and Android boot. Keep a copy outside the phone.
+   After you confirm the clean install, the tool waits for OrangeFox to
+   restart and verifies the new layout before formatting and copying iOS.
+   Leave the cable connected. Recovery can receive the empty Data volume
+   compressed, then the installer checks all the installed bytes.
 
-5. After boot_b verification, type BOOT to select slot B and reboot.
+4. After boot_b verification, type BOOT to select slot B and reboot.
    If OrangeFox lacks bootctl, select slot B in its reboot menu.
    The selector offers Android, iOS 16 and Recovery.
+
+If a download is interrupted, reopen the installer with the same work
+folder to resume. The same folder also holds your backups and build.
 
 AVB means Android Verified Boot. A footer on the original boot image
 alone does not tell you what the ROM will accept. If your ROM boots
@@ -39,7 +42,10 @@ change the bootloader's verification settings.
 The macOS installer prepares a new build of the port. A complete install
 and first boot of these rebuilt images still need an on-device test.
 The packaged profile does not include the original phone's Wi-Fi
-calibration or its private Data. Installing Data can take a while.
+calibration or its private Data. Writing and verifying Data can take a while.
+
+Original iPhone X IPSW on Apple, for a manual download
+https://updates.cdn-apple.com/2025FallFCS/fullrestores/122-77006/1158E502-D76D-4226-AA06-ED5E30CD1111/iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw
 
 Full guide for Recovery, backups and troubleshooting
 https://github.com/SuperProgramer64/iPocOS/blob/main/selector/DUALBOOT.md

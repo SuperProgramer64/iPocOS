@@ -1,6 +1,8 @@
+import hashlib
 import importlib.util
 import plistlib
 import tempfile
+from unittest.mock import patch
 import unittest
 import zipfile
 from pathlib import Path
@@ -9,6 +11,33 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class IpswInstallTests(unittest.TestCase):
+    def test_download_resumes_and_only_promotes_a_verified_file(self):
+        from tools import ipsw_build
+        expected = b"apple firmware"
+        profile = {"url": "https://updates.cdn-apple.com/test.ipsw", "size": len(expected),
+                   "sha256": hashlib.sha256(expected).hexdigest()}
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            partial = directory / "test.ipsw.part"
+            partial.write_bytes(expected[:5])
+
+            def transfer(args, *, check):
+                self.assertTrue(check)
+                self.assertEqual(args[args.index("--continue-at") + 1], "-")
+                self.assertEqual(args[-1], profile["url"])
+                with partial.open("ab") as stream:
+                    stream.write(expected[5:])
+
+            with patch.object(ipsw_build.subprocess, "run", side_effect=transfer):
+                ready = ipsw_build.download_ipsw(profile, directory)
+            self.assertEqual(ready.read_bytes(), expected)
+            self.assertFalse(partial.exists())
+            ready.unlink()
+            partial.write_bytes(bytes(len(expected)))
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                ipsw_build.download_ipsw(profile, directory)
+            self.assertFalse(ready.exists())
+
     def test_original_firmware_selects_only_matching_restore_components(self):
         spec = importlib.util.spec_from_file_location('ipsw_build', ROOT / 'tools/ipsw_build.py')
         self.assertTrue(Path(spec.origin).exists(), 'The IPSW build entry point is missing')

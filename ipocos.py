@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zlib
 from pathlib import Path
 import importlib.util
@@ -89,6 +90,35 @@ def measure(path, expected=None, hfs=False):
             sha.update(chunk)
     require(size > 0 and (expected is None or size == expected), f"Unexpected image size: {path.name}")
     return sha.hexdigest(), size
+
+
+def stream_image(source, destination, size, digest, *, compressed=False, progress=None):
+    incoming = hashlib.sha256()
+    sent = 0
+    remaining = size
+    next_update = time.monotonic() + 10
+    while remaining:
+        chunk = source.read(min(CHUNK, remaining))
+        require(bool(chunk), "Incomplete input image.")
+        incoming.update(chunk)
+        packet = gzip.compress(chunk, compresslevel=1, mtime=0) if compressed else chunk
+        written = destination.write(packet)
+        require(written == len(packet), "Incomplete USB write.")
+        sent += written
+        remaining -= len(chunk)
+        if progress and time.monotonic() >= next_update:
+            progress(size - remaining, size, sent)
+            next_update = time.monotonic() + 10
+    require(not source.read(1) and incoming.hexdigest() == digest, "Input image contents changed.")
+    return sent
+
+
+def recovery_write_command(node, offset, size, *, compressed):
+    dd = (f"dd of={shlex.quote(node)} bs=4M iflag=count_bytes count={size} "
+          f"oflag=seek_bytes seek={offset} conv=notrunc,fsync")
+    if compressed:
+        return "set -o pipefail && gzip -dc | " + dd
+    return dd
 
 
 def validate_ranges(stage, capacity):
@@ -198,33 +228,41 @@ class Recovery:
         require(re.fullmatch(r"[0-9a-f]{64}", digest), "Invalid SHA-256 from Recovery.")
         return digest
 
-    def write(self, path, node, offset, size, digest):
+    def supports_gzip(self):
+        sample = gzip.compress(b"iPo") + gzip.compress(b"cOS")
+        try:
+            output = subprocess.check_output(
+                [*self.adb, "shell", "-T", "set -o pipefail && gzip -dc"],
+                input=sample, stderr=subprocess.DEVNULL, timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return output == b"iPocOS"
+
+    def write(self, path, node, offset, size, digest, *, compressed=False):
         require(offset % BLOCK == size % BLOCK == 0, "Unaligned write.")
         require(0 <= offset < offset + size <= int(self.shell(f"blockdev --getsize64 {node}")),
                 "Write extends beyond its partition.")
-        print(f"Writing {path.name} and verifying SHA-256…", flush=True)
-        command = (f"dd of={node} bs=4M iflag=count_bytes count={size} "
-                   f"oflag=seek_bytes seek={offset} conv=notrunc,fsync")
-        incoming = hashlib.sha256()
+        method = " (compressed over USB)" if compressed else ""
+        print(f"Writing {path.name}{method}...", flush=True)
+        command = recovery_write_command(node, offset, size, compressed=compressed)
+
+        def progress(done, total, sent):
+            print(f"  {done * 100 // total}% processed · {sent / (1 << 20):.0f} MiB sent over USB", flush=True)
+
         with open_image(path) as source, subprocess.Popen(
             [*self.adb, "shell", "-T", command], stdin=subprocess.PIPE
         ) as process:
             try:
-                left = size
-                while left:
-                    chunk = source.read(min(CHUNK, left))
-                    require(bool(chunk), f"Incomplete image: {path.name}")
-                    incoming.update(chunk)
-                    written = process.stdin.write(chunk)
-                    require(written == len(chunk), "Incomplete USB write.")
-                    left -= len(chunk)
-                require(not source.read(1) and incoming.hexdigest() == digest,
-                        f"Image contents changed: {path.name}")
+                sent = stream_image(source, process.stdin, size, digest, compressed=compressed, progress=progress)
                 process.stdin.close()
                 require(process.wait(timeout=120) == 0, "ADB failed during the write.")
             except BaseException:
                 process.kill()
                 raise
+        if compressed:
+            print(f"Sent {sent / (1 << 20):.0f} MiB of {size / (1 << 20):.0f} MiB over USB.", flush=True)
+        print(f"Checking {path.name} on the phone (SHA-256)...", flush=True)
         require(self.range_sha(node, offset, size) == digest, f"Readback verification failed for {path.name}.")
 
 
@@ -373,8 +411,7 @@ def guided_install(work):
     confirm("INSTALL AND ERASE ANDROID")
     if not (work / "formato-iniciado").exists() and device.snapshot() == gpt_files(work / "gpt-original"):
         change_gpt(device, work, confirmed=True)
-        input("Wait for OrangeFox to restart, then press Enter.\n> ")
-        device = connected_recovery()
+        wait_for_recovery_layout(device, work)
     if not (work / "android-formateado").is_file():
         format_android(device, work, confirmed=True)
     if not (work / "ios-verificado").is_file():
@@ -514,7 +551,12 @@ def change_gpt(device, work, restore=False, *, confirmed=False):
             raise RuntimeError(f"GPT state is uncertain. Keep your backups and leave the device in Recovery: {error}") from error
         raise
     print("Both GPT copies verified. Restarting Recovery to reload the disk layout.")
-    device.run("reboot", "recovery")
+    try:
+        device.run("reboot", "recovery")
+    except subprocess.SubprocessError:
+        if not confirmed:
+            raise
+        print("Recovery disconnected during the reboot request. Waiting for the new layout.", flush=True)
 
 
 def target_nodes(device, work, layout):
@@ -529,6 +571,24 @@ def target_nodes(device, work, layout):
                 and size == part["bytes"], "Recovery still sees the old boundaries. Restart Recovery.")
         result[key] = node
     return result
+
+
+def wait_for_recovery_layout(device, work, timeout=120):
+    print("Waiting for the same POCO to return to OrangeFox with the new layout...", flush=True)
+    layout = load_layout(work)
+    deadline = time.monotonic() + timeout
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            target_nodes(device, work, layout)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            last_error = error
+            time.sleep(2)
+        else:
+            print("OrangeFox is back and the new partition boundaries are verified.", flush=True)
+            return
+    raise ValueError("OrangeFox did not come back with the new layout. Open it and rerun the installer "
+                     f"with the same work folder to resume. Last check: {last_error}") from last_error
 
 
 def check_f2fs(device, node, capacity):
@@ -575,8 +635,10 @@ def install_ios(device, work, *, confirmed=False):
         require(measure(path, size)[0] == digest, f"Input image has changed: {path.name}")
     if not confirmed:
         confirm("RESTORE IOS 16")
+    clean_data = work / "firmware" / "data.hfs"
+    compress_data = rows[2][0] == clean_data and device.supports_gzip()
     for path, offset, size, digest in rows:
-        device.write(path, nodes["ios"], offset, size, digest)
+        device.write(path, nodes["ios"], offset, size, digest, compressed=compress_data and path == clean_data)
     check_plan(device, work, "gpt-propuesto")
     (work / "ios-verificado").touch()
     print("iOS 16 passed readback verification. The next step installs the selector.")
@@ -681,13 +743,20 @@ def main():
         config.work = input_path(entered) if entered else Path.home() / "ipocos-work"
     work = (config.work or ask_path("Drop or enter the path to a working directory on this computer.")).resolve()
     if config.guided:
-        if not (work / "firmware" / "selector.img").is_file():
-            print("Use a Mac APFS volume with at least 25 GB free for the work folder.")
-            ipsw = ask_path("Drag the original iPhone X iOS 16.7.16 IPSW here, then press Enter.")
-            ipsw_build.build_firmware(ipsw, work / "firmware")
-        print("iOS files are ready. Connect the POCO in OrangeFox when you want to install.")
-        if input("Press Enter to finish on this Mac, or type INSTALL to continue on the phone.\n> ").strip() == "INSTALL":
-            guided_install(work)
+        import fcntl
+        work.mkdir(parents=True, exist_ok=True)
+        with (work / ".installer.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise ValueError("An installer is already using this work folder.") from error
+            if not (work / "firmware" / "selector.img").is_file():
+                value = input("Press Enter to download iOS 16.7.16 from Apple, or drag in the IPSW you already have.\n> ").strip()
+                ipsw = input_path(value).resolve() if value else None
+                ipsw_build.build_firmware(ipsw, work / "firmware")
+            print("iOS files are ready. Connect the POCO in OrangeFox when you want to install.")
+            if input("Press Enter to finish on this Mac, or type INSTALL to continue on the phone.\n> ").strip() == "INSTALL":
+                guided_install(work)
         return
     work.mkdir(parents=True, exist_ok=True)
     device = None
