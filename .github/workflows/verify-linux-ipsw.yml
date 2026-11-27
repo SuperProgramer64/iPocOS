@@ -46,9 +46,12 @@ jobs:
                   cache = system / "System/Cryptexes/OS/System/Library/Caches/com.apple.dyld"
                   assert (cache / "dyld_shared_cache_arm64").open("rb").read(8) == b"dyld_v1 "
                   assert (system / "private/etc/master.passwd").stat().st_size == 3000
-              with linux_firmware.mounted(images / "redwood.apfs", Path(temp) / "redwood", reader) as overlay:
-                  assert (overlay / "LaunchDaemons/com.apple.SpringBoard.plist").is_file()
-                  assert (overlay / "sbin/init").read_bytes()[:4] == bytes.fromhex("cffaedfe")
+          def overlay_file(name):
+              return subprocess.check_output(
+                  ["7zz", "x", "-so", "-spd", str(images / "redwood.apfs"), name])
+          springboard = overlay_file("LaunchDaemons/com.apple.SpringBoard.plist")
+          assert plistlib.loads(springboard)["Label"] == "com.apple.SpringBoard"
+          assert overlay_file("sbin/init")[:4] == bytes.fromhex("cffaedfe")
           data = images / "data.hfs"
           assert data.stat().st_size == 128 << 30
           with data.open("rb") as stream:
@@ -59,30 +62,4 @@ jobs:
               assert stream.read() == bytes(4096)
           assert (images / "selector.img").read_bytes()[56:60] == b"ARMd"
           print("Verified retail System, boot overlay, clean journaled HFS+ Data and selector on Ubuntu.")
-          PY
-      - name: Diagnose a firmware APFS mismatch
-        if: failure()
-        run: |
-          python3 - <<'PY'
-          import os, shutil, zipfile
-          from pathlib import Path
-          from tempfile import TemporaryDirectory
-          from tools import ipsw_build, linux_firmware
-          work = Path(os.environ["RUNNER_TEMP"]) / "ipocos-work"
-          ipsw = next((work / "downloads").glob("*.ipsw"))
-          reader = linux_firmware.find_reader(work)
-          with TemporaryDirectory(dir=work) as stage, zipfile.ZipFile(ipsw) as archive:
-              stage = Path(stage)
-              for i, name in enumerate(ipsw_build.components(archive)):
-                  image = stage / name
-                  with archive.open(name) as src, image.open("wb") as dst:
-                      shutil.copyfileobj(src, dst, 4 << 20)
-                  with linux_firmware.mounted(image, stage / f"volume{i}", reader) as root:
-                      print(name, "top", sorted(p.name for p in root.iterdir()), flush=True)
-                      for rel in ("System", "System/Library", "root/System", "root/System/Library", "System/Library/LaunchDaemons"):
-                          path = root / rel
-                          print(rel, "exists", path.exists(), "is_dir", path.is_dir(), flush=True)
-                          if path.is_dir():
-                              print("children", sorted(p.name for p in path.iterdir())[:75], flush=True)
-                  image.unlink()
           PY
