@@ -12,6 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class IpswInstallTests(unittest.TestCase):
+    def test_linux_opens_the_filesystem_inside_the_restore_wrapper(self):
+        from tools import linux_firmware
+        with tempfile.TemporaryDirectory() as folder:
+            mount = Path(folder)
+            (mount / "root/System/Library").mkdir(parents=True)
+            (mount / "private-dir").mkdir()
+            self.assertEqual(linux_firmware.volume_root(mount), mount / "root")
+            (mount / "System/Library").mkdir(parents=True)
+            self.assertEqual(linux_firmware.volume_root(mount), mount)
+
     def test_linux_formats_a_regular_image_and_leaves_space_for_the_marker(self):
         from tools import ipsw_build
         size = 32 << 20
