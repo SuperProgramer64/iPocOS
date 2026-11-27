@@ -52,12 +52,12 @@ def find_reader(work):
 def mounted(image, directory, reader):
     directory.mkdir()
     with tempfile.TemporaryFile() as log:
-        process = subprocess.Popen([reader, "-f", "-o", "ro", str(image), str(directory)],
+        process = subprocess.Popen([reader, "-o", "ro", str(image), str(directory)],
                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 90
             while not directory.is_mount():
-                if process.poll() is not None or time.monotonic() >= deadline:
+                if process.poll() not in (None, 0) or time.monotonic() >= deadline:
                     log.seek(0, os.SEEK_END)
                     log.seek(max(0, log.tell() - 2048))
                     detail = log.read().decode("utf-8", "replace").strip()
