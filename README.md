@@ -15,8 +15,8 @@ Other ports have also run 3D iOS games on Android hardware. The POCO F3 port doc
 
 ## Downloads and installation
 
-Start on a Mac with the iPhone X iOS 16.7.16 IPSW and a 512 GB POCO X6 Pro.
-Run `./install.command` to download the IPSW from Apple or drop in a copy you
+Use macOS or Ubuntu 24.04 LTS with a 512 GB POCO X6 Pro. Run
+`./install.sh` to download the iPhone X iOS 16.7.16 IPSW from Apple or drop in a copy you
 already have. The installer builds System and clean Data locally, reads the
 phone's Android boot in OrangeFox,
 and guides you through the 50/50 install. A clean install erases Android data.

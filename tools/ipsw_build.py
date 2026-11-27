@@ -1,4 +1,4 @@
-"""Build iPocOS 16 on a Mac from a local retail iPhone X restore image."""
+"""Build iPocOS 16 on macOS or Linux from a retail iPhone X restore image."""
 from contextlib import ExitStack, contextmanager
 import hashlib
 import importlib.util
@@ -15,6 +15,8 @@ import sys
 import tempfile
 import zipfile
 import zlib
+
+from tools import linux_firmware
 
 ROOT = Path(__file__).resolve().parents[1]
 KIT = ROOT / "ios16" / "installer"
@@ -45,7 +47,7 @@ def run(*args):
 
 
 @contextmanager
-def mounted(image, directory):
+def mounted_macos(image, directory):
     directory.mkdir()
     device = None
     with image.open("rb") as stream:
@@ -69,19 +71,25 @@ def make_data(destination, size=128 * GIB):
     # One sector is reserved for the installer marker, outside the HFS+ filesystem.
     with destination.open("xb") as out:
         out.truncate(size - BLOCK)
-    device = None
-    try:
+    options = ["-J", "-s", "-b", str(BLOCK), "-v", "Data"]
+    if sys.platform == "linux":
+        run("mkfs.hfsplus", *options, destination)
+    else:
         info = plistlib.loads(run("hdiutil", "attach", "-plist", "-nomount", "-imagekey",
                                   "diskimage-class=CRawDiskImage", destination))
         device = info["system-entities"][0]["dev-entry"]
-        run("newfs_hfs", "-J", "-s", "-b", str(BLOCK), "-v", "Data", device.replace("/dev/disk", "/dev/rdisk"))
-    finally:
-        if device:
+        try:
+            run("newfs_hfs", *options, device.replace("/dev/disk", "/dev/rdisk"))
+        finally:
             run("hdiutil", "detach", device)
     with destination.open("r+b") as out:
         out.seek(1024)
-        if out.read(2) not in (b"H+", b"HX"):
-            raise ValueError("Formatting the new Data volume failed.")
+        header = out.read(512)
+        block_size, blocks = struct.unpack_from(">II", header, 40)
+        flags, = struct.unpack_from(">I", header, 4)
+        if (header[:2] != b"HX" or not flags & (1 << 13)
+                or block_size != BLOCK or blocks * block_size != size - BLOCK):
+            raise ValueError("The new Data image is not the expected journaled HFS+ volume.")
         out.truncate(size)
 
 
@@ -176,7 +184,7 @@ def preserve_firmware_files(root, volumes, temp):
     source = Path(root.source)
     extractor = shutil.which("7zz") or shutil.which("7z")
     if not extractor:
-        raise ValueError("Install 7-Zip with brew install sevenzip, then reopen the installer.")
+        raise ValueError("Install 7-Zip (sevenzip on macOS, 7zip on Ubuntu), then reopen the installer.")
     for mount, image in volumes:
         if source.is_relative_to(mount):
             name = source.relative_to(mount).as_posix()
@@ -313,14 +321,15 @@ def download_ipsw(profile, directory, *, reserve=0):
 
 
 def build_firmware(ipsw, work):
-    if sys.platform != "darwin":
-        raise ValueError("Building from a retail IPSW requires macOS disk image and HFS+ tools.")
+    if sys.platform not in {"darwin", "linux"}:
+        raise ValueError("IPSW preparation requires macOS or Linux.")
     if work.exists():
         raise ValueError(f"Choose a new work folder or use the prepared files in {work}.")
     if not (shutil.which("7zz") or shutil.which("7z")):
-        raise ValueError("Install 7-Zip with brew install sevenzip, then reopen the installer.")
+        raise ValueError("Install 7-Zip (sevenzip on macOS, 7zip on Ubuntu), then reopen the installer.")
     profile = json.loads((ROOT / "ios16/firmware.json").read_text())
     work.parent.mkdir(parents=True, exist_ok=True)
+    reader = linux_firmware.find_reader(work.parent) if sys.platform == "linux" else None
     if ipsw is None:
         ipsw = download_ipsw(profile, work.parent / "downloads", reserve=BUILD_SPACE)
     else:
@@ -340,7 +349,9 @@ def build_firmware(ipsw, work):
                 image = staging / name
                 with archive.open(name) as src, image.open("xb") as dst:
                     shutil.copyfileobj(src, dst, 4 << 20)
-                volumes.append((mounts.enter_context(mounted(image, staging / f"volume{index}")), image))
+                mountpoint = staging / f"volume{index}"
+                mount = linux_firmware.mounted(image, mountpoint, reader) if reader else mounted_macos(image, mountpoint)
+                volumes.append((mounts.enter_context(mount), image))
             build_volumes(volumes, output, staging)
         print("Formatting a new, empty iOS Data volume...", flush=True)
         make_data(output / "data.hfs")

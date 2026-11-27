@@ -1,6 +1,6 @@
 # Install iPocOS
 
-On a Mac, use the [quick start](../QUICKSTART.txt) and run `./install.command`. The guided installer accepts the original iPhone X IPSW and prepares the port locally. The numbered menu below is for manual installation with already prepared inputs.
+On macOS or Linux, follow the [quick start](../QUICKSTART.txt) and run `./install.sh`. The guided installer accepts the original iPhone X IPSW and prepares the port locally. The numbered menu below is for manual installation with already prepared inputs.
 
 The guided clean install targets the **512 GB POCO X6 Pro** (`duchamp`) and the reference 4 KiB UFS layout. It divides the existing `userdata` space in half. Your installed Android ROM uses a new F2FS `userdata`, and iOS 16 uses a separate `hakios16` partition. The selector is installed in `boot_b` and offers Android, iOS 16 and Recovery.
 

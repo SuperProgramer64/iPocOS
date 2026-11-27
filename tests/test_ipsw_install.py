@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import plistlib
+import struct
 import tempfile
 from unittest.mock import patch
 import unittest
@@ -11,6 +12,30 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class IpswInstallTests(unittest.TestCase):
+    def test_linux_formats_a_regular_image_and_leaves_space_for_the_marker(self):
+        from tools import ipsw_build
+        size = 32 << 20
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder) / "data.hfs"
+
+            def formatter(*args):
+                self.assertEqual(args, ("mkfs.hfsplus", "-J", "-s", "-b", "4096", "-v", "Data", image))
+                self.assertEqual(image.stat().st_size, size - 4096)
+                header = bytearray(512)
+                struct.pack_into(">2sHII", header, 0, b"HX", 5, 1 << 13, 0)
+                struct.pack_into(">II", header, 40, 4096, (size - 4096) // 4096)
+                with image.open("r+b") as stream:
+                    stream.seek(1024)
+                    stream.write(header)
+                return b""
+
+            with patch.object(ipsw_build.sys, "platform", "linux"), patch.object(ipsw_build, "run", side_effect=formatter):
+                ipsw_build.make_data(image, size)
+            self.assertEqual(image.stat().st_size, size)
+            with image.open("rb") as stream:
+                stream.seek(-4096, 2)
+                self.assertEqual(stream.read(), bytes(4096))
+
     def test_download_resumes_and_only_promotes_a_verified_file(self):
         from tools import ipsw_build
         expected = b"apple firmware"

@@ -340,7 +340,7 @@ def stage_images(work, template, boot, boot_check, system, data, stock_b, check,
 
 def connected_recovery():
     adb = os.environ.get("ADB", "adb")
-    require(shutil.which(adb), "Install ADB with brew install --cask android-platform-tools.")
+    require(shutil.which(adb), "Install Android Platform Tools (ADB) using the quick start.")
     rows = subprocess.check_output([adb, "devices"], text=True).splitlines()
     serials = [row.split()[0] for row in rows if re.fullmatch(r"[A-Za-z0-9_.:-]+\s+recovery", row.strip())]
     require(len(serials) == 1, "Connect exactly one POCO in OrangeFox with ADB enabled.")
@@ -371,7 +371,7 @@ def prepare_guided_selector(device, work):
 
 def bind_guided_selector(work, firmware, backup, stock_sha):
     tool = os.environ.get("LZ4") or shutil.which("lz4")
-    require(tool, "Install LZ4 with brew install lz4.")
+    require(tool, "Install lz4 with your package manager.")
     spec = importlib.util.spec_from_file_location("portable_boot", SELECTOR / "portable_boot.py")
     portable = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(portable)
@@ -731,7 +731,7 @@ def main():
     parser.add_argument("--work", type=Path, help="Local working directory for this installation.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--guided", action="store_true", help="Prepare an iPhone X IPSW and open the guided installer.")
-    mode.add_argument("--prepare", type=Path, metavar="IPSW", help="Build the iOS volumes on a Mac without a phone.")
+    mode.add_argument("--prepare", type=Path, metavar="IPSW", help="Build the iOS volumes on macOS or Linux without a phone.")
     config = parser.parse_args()
     if config.prepare:
         work = (config.work or Path.home() / "ipocos-work").resolve()
@@ -755,7 +755,7 @@ def main():
                 ipsw = input_path(value).resolve() if value else None
                 ipsw_build.build_firmware(ipsw, work / "firmware")
             print("iOS files are ready. Connect the POCO in OrangeFox when you want to install.")
-            if input("Press Enter to finish on this Mac, or type INSTALL to continue on the phone.\n> ").strip() == "INSTALL":
+            if input("Press Enter to finish here, or type INSTALL to continue on the phone.\n> ").strip() == "INSTALL":
                 guided_install(work)
         return
     work.mkdir(parents=True, exist_ok=True)

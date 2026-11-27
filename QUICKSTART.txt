@@ -1,22 +1,32 @@
 iPocOS 16.7.16 and Android on POCO X6 Pro
 
 Use a 512 GB POCO X6 Pro (duchamp) with an unlocked bootloader,
-an Android ROM in slot B, compatible OrangeFox and a Mac.
+an Android ROM in slot B, compatible OrangeFox and a Mac or Linux PC.
 This clean install erases Android apps, settings and internal storage.
 Back up your files and check that you can open OrangeFox from slot A.
 
-1. Open Terminal and run these commands.
+1. Open Terminal and install the tools for your computer.
+
+macOS with Homebrew
 brew install python lz4 sevenzip
 brew install --cask android-platform-tools
+
+Ubuntu 24.04 LTS with the Universe repository enabled
+sudo apt update
+sudo apt install git curl python3 lz4 adb fastboot android-sdk-platform-tools-common 7zip hfsprogs fuse3 libfuse3-dev libbz2-dev zlib1g-dev cmake build-essential
+
+Run the installer after the tools finish installing.
 git clone https://github.com/SuperProgramer64/iPocOS.git
 cd iPocOS
-./install.command
+./install.sh
 
 2. Press Enter for the default work folder. Press Enter again to download
    the iPhone X iOS 16.7.16 IPSW directly from Apple, or drag in a copy
    you already have. The installer verifies it and prepares System and
-   an empty Data volume. Use an APFS volume with at least 26 GiB free for
-   the download and build, or 20 GiB if you already have the IPSW.
+   an empty Data volume. Use a local APFS, ext4 or Btrfs work folder with
+   at least 26 GiB free, or 20 GiB if you already have the IPSW. On Linux,
+   the installer builds and caches its APFS reader on the first run.
+   Run the installer as your normal user. Linux needs access to /dev/fuse.
 
 3. Connect the POCO in OrangeFox and type INSTALL. The installer backs up
    the partition table and Android boot. Keep a copy outside the phone.
@@ -39,7 +49,7 @@ prompt. If your ROM requires a signature, choose SIGN and supply the
 candidate signed by your ROM's trusted key. The installer does not
 change the bootloader's verification settings.
 
-The macOS installer prepares a new build of the port. A complete install
+The installer prepares a new build of the port. A complete install
 and first boot of these rebuilt images still need an on-device test.
 The packaged profile does not include the original phone's Wi-Fi
 calibration or its private Data. Writing and verifying Data can take a while.
