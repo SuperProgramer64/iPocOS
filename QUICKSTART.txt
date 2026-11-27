@@ -10,7 +10,7 @@ https://updates.cdn-apple.com/2025FallFCS/fullrestores/122-77006/1158E502-D76D-4
 
 2. Install the tools in Terminal and start iPocOS.
    Copy these commands into Terminal.
-brew install python lz4
+brew install python lz4 sevenzip
 brew install --cask android-platform-tools
 git clone https://github.com/SuperProgramer64/iPocOS.git
 cd iPocOS

@@ -165,9 +165,33 @@ def write_volume(writer, name, root, target):
         raise ValueError(f"{name} APFS verification failed.")
 
 
+def preserve_firmware_files(root, volumes, temp):
+    # Some stock Apple files are root-only when the DMG is mounted with owners on.
+    # Read their bytes from the same local image and preserve the mounted metadata.
+    for child in root.children.values():
+        preserve_firmware_files(child, volumes, temp)
+    if root.source is None or os.access(root.source, os.R_OK):
+        return
+    source = Path(root.source)
+    extractor = shutil.which("7zz") or shutil.which("7z")
+    if not extractor:
+        raise ValueError("Install 7-Zip with brew install sevenzip, then reopen the installer.")
+    for mount, image in volumes:
+        if source.is_relative_to(mount):
+            name = source.relative_to(mount).as_posix()
+            fd, destination = tempfile.mkstemp(prefix="firmware-file-", dir=temp)
+            with os.fdopen(fd, "wb") as stream:
+                subprocess.run([extractor, "x", "-so", "-spd", str(image), name], check=True, stdout=stream)
+            if Path(destination).stat().st_size != source.stat().st_size:
+                raise ValueError(f"Could not read stock firmware file {name}.")
+            root.source = destination
+            return
+    raise ValueError(f"Could not read required file {source.name}.")
+
+
 def build_volumes(volumes, output, temp):
     writer = load_writer()
-    apple, os_cryptex, app_cryptex = volumes
+    apple, os_cryptex, app_cryptex = (mount for mount, _ in volumes)
     print("Reading the Apple System and Cryptex files. This may take several minutes.", flush=True)
     system = system_tree(writer, apple, top=True, exclude=apple / "private/var")
     library = directory(writer, system, "System/Library")
@@ -221,6 +245,7 @@ def build_volumes(volumes, output, temp):
         source = jobs.children[name]
         if not source.source:
             continue
+        preserve_firmware_files(source, volumes, temp)
         job = plistlib.loads(Path(source.source).read_bytes())
         job["StandardErrorPath"] = "/dev/console"
         job.pop("_LimitLoadToDeviceTree", None)
@@ -239,6 +264,7 @@ def build_volumes(volumes, output, temp):
         raise ValueError("SpringBoard was missing from the firmware launch jobs.")
     subprocess.run([sys.executable, str(KIT / "mkapfs.py"), "-z", "--plain", "fw", "-o",
                     str(output / "redwood.apfs"), "redwood=redwood"], cwd=temp, check=True)
+    preserve_firmware_files(system, volumes, temp)
     print("Writing the System volume. This can take a while on an external drive.", flush=True)
     write_volume(writer, "System", system, output / "system.apfs")
 
@@ -274,7 +300,7 @@ def build_firmware(ipsw, work):
                     image = staging / name
                     with archive.open(name) as src, image.open("xb") as dst:
                         shutil.copyfileobj(src, dst, 4 << 20)
-                    volumes.append(mounts.enter_context(mounted(image, staging / f"volume{index}")))
+                    volumes.append((mounts.enter_context(mounted(image, staging / f"volume{index}")), image))
                 build_volumes(volumes, output, staging)
             print("Formatting a new, empty iOS Data volume...", flush=True)
             make_data(output / "data.hfs")
