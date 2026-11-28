@@ -28,6 +28,7 @@ jobs:
           from pathlib import Path
           import os
           import plistlib
+          import shutil
           import struct
           import subprocess
           from tempfile import TemporaryDirectory
@@ -48,7 +49,7 @@ jobs:
                   assert (system / "private/etc/master.passwd").stat().st_size == 3000
           def overlay_file(name):
               return subprocess.check_output(
-                  ["7zz", "x", "-so", "-spd", str(images / "redwood.apfs"), name])
+                  [shutil.which("7zz") or "7z", "x", "-so", "-spd", str(images / "redwood.apfs"), name])
           springboard = overlay_file("LaunchDaemons/com.apple.SpringBoard.plist")
           assert plistlib.loads(springboard)["Label"] == "com.apple.SpringBoard"
           assert overlay_file("sbin/init")[:4] == bytes.fromhex("cffaedfe")
