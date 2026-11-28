@@ -63,6 +63,19 @@ The installer checks OrangeFox mounts and block devices before rewriting the GPT
 2. In Mount, leave Data and Metadata unchecked and disable MTP.
 3. Run the installer again with the same work folder. If the mapping persists, save the exact installer message and stop there.
 
+## HyperOS slot B loops before the menu
+
+On an unlocked POCO where the unsigned selector is already installed, open
+OrangeFox and use the same work folder with `./install.sh --repair-slot-b`.
+The installer verifies the selector and iOS boot area, saves the exact
+original `vbmeta_b` and, after you confirm, disables AVB verification on
+slot B. Select B in OrangeFox and reboot. Slot A remains available.
+
+For a clean install that needs the same AVB setting, run
+`./install.sh --unsigned-slot-b`. This option matches the saved Android
+boot to the live slot B chain and applies the AVB change after the selector
+has passed readback. The normal installer preserves the existing policy.
+
 For a reboot loop after a completed install, note whether the selector appeared and which entry you used. If you can still enter OrangeFox, collect the previous boot logs when present.
 
 ```sh

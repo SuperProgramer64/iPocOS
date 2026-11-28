@@ -50,7 +50,15 @@ AVB means Android Verified Boot. The installer checks the actual slot B
 boot chain before repartitioning. If it requires a trusted signature,
 continue only with a selector signed for that chain. Stock HyperOS with
 active AVB will stop here if you only have the unsigned candidate.
-Keep using your working slot. The installer preserves verification settings.
+The normal install preserves verification settings.
+
+On an unlocked POCO, an optional mode disables AVB verification on B.
+For a new install, run ./install.sh --unsigned-slot-b
+If iPocOS is already installed, connect in OrangeFox and run
+./install.sh --repair-slot-b
+Use the same work folder. Repair checks the installed selector and
+backs up vbmeta_b before writing. A repair needs no format or iOS copy.
+The tester reached the selector on stock HyperOS with this B setting.
 
 The installer prepares a new build of the port. A complete install
 and first boot of these rebuilt images still need an on-device test.

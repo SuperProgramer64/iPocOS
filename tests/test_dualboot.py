@@ -139,8 +139,14 @@ with open(args["of"], "r+b") as dst:
         self.assertEqual(ipocos.chained_boot_key(blob), key)
         with self.assertRaisesRegex(ValueError, "vbmeta"):
             ipocos.chained_boot_key(blob[:-1])
-        struct.pack_into(">I", header, 120, 2)
-        self.assertIsNone(ipocos.chained_boot_key(bytes(header) + blob[256:]))
+        patched = ipocos.slot_b_vbmeta_for_selector(blob, key)
+        self.assertEqual(patched[:123], blob[:123])
+        self.assertEqual(patched[123], 2)
+        self.assertEqual(patched[124:], blob[124:])
+        self.assertIsNone(ipocos.chained_boot_key(patched))
+        self.assertEqual(ipocos.slot_b_vbmeta_for_selector(patched, key), patched)
+        with self.assertRaisesRegex(ValueError, "original boot_b"):
+            ipocos.slot_b_vbmeta_for_selector(blob, bytes(16))
 
     def test_unsigned_candidate_cannot_be_reused_for_an_active_boot_chain(self):
         device = Mock(spec=ipocos.Recovery)

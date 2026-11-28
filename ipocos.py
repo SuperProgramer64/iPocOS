@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Interactive dualboot installer for a POCO X6 Pro with compatible Recovery."""
 import argparse
+from contextlib import contextmanager
+import fcntl
 import gzip
 import hashlib
 import json
@@ -442,13 +444,14 @@ def boot_needs_signature(has_footer, *, unlocked, accepts_unsigned):
     return has_footer and not (unlocked and accepts_unsigned)
 
 
-def guided_install(work):
+def guided_install(work, *, unsigned_slot_b=False):
     device = connected_recovery()
     require(unlocked_bootloader(device),
             "OrangeFox did not confirm the bootloader is unlocked. Check the state in Fastboot before proceeding.")
     if not (work / "inputs.json").is_file():
         prepare_guided_selector(device, work)
-    select_boot(work, device)
+    avb = prepare_slot_b_vbmeta(device, work) if unsigned_slot_b else None
+    select_boot(work, device, avb=avb)
     check_recovery_format(device)
     original_gpt = device.snapshot() == gpt_files(work / "gpt-original")
     needs_format = not (work / "android-formateado").is_file()
@@ -463,13 +466,15 @@ def guided_install(work):
     print("The clean install repartitions the phone and erases Android user data.")
     confirm("INSTALL AND ERASE ANDROID")
     if original_gpt:
-        change_gpt(device, work, confirmed=True)
+        change_gpt(device, work, confirmed=True, avb=avb)
         wait_for_recovery_layout(device, work)
     if not (work / "android-formateado").is_file():
         format_android(device, work, confirmed=True)
     if not (work / "ios-verificado").is_file():
         install_ios(device, work, confirmed=True)
-    install_selector(device, work, confirmed=True)
+    install_selector(device, work, confirmed=True, avb=avb)
+    if avb:
+        apply_slot_b_vbmeta(device, avb)
     if input("Type BOOT to select slot B and reboot, or press Enter to stay in OrangeFox.\n> ").strip() == "BOOT":
         require(device.shell("command -v bootctl"), "Select slot B in OrangeFox, then reboot.")
         device.shell("bootctl set-active-boot-slot 1")
@@ -505,10 +510,10 @@ def vbmeta_auxiliary(data):
     return data[start:start + aux_size]
 
 
-def chained_boot_key(data):
+def chained_boot_key(data, *, include_disabled=False):
     auxiliary = vbmeta_auxiliary(data)
     flags, = struct.unpack_from(">I", data, 120)
-    if flags & 2:  # AVB_VBMETA_IMAGE_FLAGS_VERIFICATION_DISABLED
+    if flags & 2 and not include_disabled:  # AVB_VBMETA_IMAGE_FLAGS_VERIFICATION_DISABLED
         return None
     at, length = struct.unpack_from(">QQ", data, 96)
     end = at + length
@@ -552,7 +557,84 @@ def boot_avb_key(path):
     return auxiliary[start:start + size]
 
 
-def select_boot(work, device=None):
+def slot_b_vbmeta_for_selector(original, stock_boot_key):
+    require(chained_boot_key(original, include_disabled=True) == stock_boot_key and stock_boot_key,
+            "The vbmeta_b chain does not match the original boot_b key.")
+    patched = bytearray(original)
+    flags, = struct.unpack_from(">I", original, 120)
+    struct.pack_into(">I", patched, 120, flags | 2)  # Same change as fastboot --disable-verification.
+    return bytes(patched)
+
+
+def verify_slot_b_backups(work):
+    inputs = read_json(work / "inputs.json")
+    stock = work / "boot_b-original.img"
+    require(measure(stock, BOOT_BYTES)[0] == inputs["stock_b_sha"], "The original boot_b backup does not match.")
+    require(boot_content(stock)[2], "The original boot_b has no signed AVB chain to match.")
+    return stock
+
+
+def prepare_slot_b_vbmeta(device, work):
+    require(unlocked_bootloader(device), "OrangeFox must confirm the bootloader is unlocked.")
+    stock = verify_slot_b_backups(work)
+    node = device.node("vbmeta_b")
+    size = int(device.shell(f"blockdev --getsize64 {node}"))
+    require(VBMETA_BYTES <= size <= 16 << 20 and size % BLOCK == 0, "Unexpected vbmeta_b partition size.")
+    live = device.read(node, 0, size)
+    original = work / "vbmeta_b-original.img"
+    patched = work / "vbmeta_b-ipocos.img"
+    backup = original.read_bytes() if original.exists() else live
+    replacement = slot_b_vbmeta_for_selector(backup, boot_avb_key(stock))
+    require(live in (backup, replacement), "The phone's vbmeta_b differs from this work folder.")
+    if not original.exists():
+        require(replacement != live, "Slot B AVB is already disabled. Use the normal installer for this setup.")
+        temp = original.with_suffix(".part")
+        temp.write_bytes(live)
+        temp.replace(original)
+    temp = patched.with_suffix(".part")
+    temp.write_bytes(replacement)
+    temp.replace(patched)
+    print("This mode disables Android Verified Boot verification on slot B. The backup is in", original)
+    return original, patched
+
+
+def apply_slot_b_vbmeta(device, avb):
+    require(unlocked_bootloader(device), "OrangeFox must confirm the bootloader is unlocked.")
+    original, patched = avb
+    old, size = measure(original)
+    new, _ = measure(patched, size)
+    node = device.node("vbmeta_b")
+    require(int(device.shell(f"blockdev --getsize64 {node}")) == size, "The vbmeta_b size changed.")
+    current = device.range_sha(node, 0, size)
+    if current == new:
+        print("Slot B vbmeta is already verified.")
+        return
+    require(current == old, "The phone's vbmeta_b changed before the write.")
+    try:
+        device.write(patched, node, 0, size, new)
+    except (Exception, KeyboardInterrupt):
+        device.write(original, node, 0, size, old)
+        print("The original vbmeta_b was restored and verified.")
+        raise
+
+
+def repair_slot_b(work):
+    device = connected_recovery()
+    layout, inputs, rows = prepared(work)
+    nodes = target_nodes(device, work, layout)
+    require((work / "ios-verificado").is_file(), "The work folder must contain a completed iOS install.")
+    for _, offset, size, digest in (rows[0], rows[3]):
+        require(device.range_sha(nodes["ios"], offset, size) == digest, "The installed iOS payload or marker differs.")
+    node = device.node("boot_b")
+    require(device.range_sha(node, 0, BOOT_BYTES) == inputs["candidate_sha"],
+            "The matching unsigned selector must already be installed on boot_b.")
+    avb = prepare_slot_b_vbmeta(device, work)
+    confirm("REPAIR SLOT B")
+    apply_slot_b_vbmeta(device, avb)
+    print("Slot B repair verified. In OrangeFox, select slot B and reboot to the selector.")
+
+
+def select_boot(work, device=None, *, avb=None):
     inputs = read_json(work / "inputs.json")
     candidate = Path(inputs["candidate"])
     require(measure(candidate, BOOT_BYTES)[0] == inputs["candidate_sha"], "The candidate boot_b has changed.")
@@ -562,7 +644,13 @@ def select_boot(work, device=None):
     accepts_unsigned = inputs.get("accepts_unsigned", False)
     unlocked = accepts_unsigned and device is not None and unlocked_bootloader(device)
     expected_key = slot_b_boot_key(device) if device is not None else None
-    if previous:
+    if avb:
+        require(unlocked, "The unsigned slot B option requires an unlocked bootloader and the guided installer.")
+        require(not previous or previous["sha256"] == inputs["candidate_sha"],
+                "This work folder has a different final selector. Keep its existing verification settings.")
+        final = candidate
+        expected_key = None
+    elif previous:
         final = Path(previous["path"])
     elif expected_key is not None:
         print("Slot B has an active AVB chain and requires a trusted AVB signature for boot_b.")
@@ -595,7 +683,7 @@ def select_boot(work, device=None):
                                                accepts_unsigned=accepts_unsigned),
             "Supply a boot image signed by your ROM's trusted AVB chain.")
     digest = measure(final, BOOT_BYTES)[0]
-    if previous:
+    if previous and not avb:
         require(digest == previous["sha256"], "The final boot_b has changed since the initial checks.")
     else:
         if signed:
@@ -629,7 +717,7 @@ def load_layout(work):
     return expected
 
 
-def change_gpt(device, work, restore=False, *, confirmed=False):
+def change_gpt(device, work, restore=False, *, confirmed=False, avb=None):
     original = work / "gpt-original"
     proposal = work / "gpt-propuesto"
     layout, inputs, _ = prepared(work)
@@ -643,7 +731,7 @@ def change_gpt(device, work, restore=False, *, confirmed=False):
         require(int(device.shell(f"blockdev --getsize64 {boot_node}")) == BOOT_BYTES
                 and device.range_sha(boot_node, 0, BOOT_BYTES) == inputs["stock_b_sha"],
                 "The current boot_b must match the original ROM backup.")
-        select_boot(work, device)
+        select_boot(work, device, avb=avb)
         if not confirmed:
             print("This change halves Android storage. The clean install erases your Android data.")
             print("Back up your Android data and keep an independent route to Recovery.")
@@ -763,13 +851,13 @@ def install_ios(device, work, *, confirmed=False):
     print("iOS 16 passed readback verification. The next step installs the selector.")
 
 
-def install_selector(device, work, *, confirmed=False):
+def install_selector(device, work, *, confirmed=False, avb=None):
     layout, inputs, rows = prepared(work)
     nodes = target_nodes(device, work, layout)
     require((work / "ios-verificado").is_file(), "Restore and verify iOS first.")
     for _, offset, size, digest in (rows[0], rows[1], rows[3]):
         require(device.range_sha(nodes["ios"], offset, size) == digest, "The iOS partition contents have changed.")
-    final, digest = select_boot(work, device)
+    final, digest = select_boot(work, device, avb=avb)
     node = device.node("boot_b")
     current = device.range_sha(node, 0, BOOT_BYTES)
     backup = work / "boot_b-original.img"
@@ -844,14 +932,35 @@ def audit_android(_work):
                     "--device", "duchamp", "--current-slot", slot], check=True)
 
 
+@contextmanager
+def installer_lock(work):
+    work.mkdir(parents=True, exist_ok=True)
+    with (work / ".installer.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError("An installer is already using this work folder.") from error
+        yield
+
+
 def main():
     print("iPocOS · POCO X6 Pro · Android + iOS 16.7.16 · clean install")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, help="Local working directory for this installation.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--guided", action="store_true", help="Prepare an iPhone X IPSW and open the guided installer.")
+    mode.add_argument("--repair-slot-b", action="store_true", help="Repair AVB on an already installed unsigned slot B selector.")
+    parser.add_argument("--unsigned-slot-b", action="store_true",
+                        help="Guided install with verification disabled on slot B by explicit choice.")
     mode.add_argument("--prepare", type=Path, metavar="IPSW", help="Build the iOS volumes on macOS or Linux without a phone.")
     config = parser.parse_args()
+    if config.unsigned_slot_b and not config.guided:
+        parser.error("--unsigned-slot-b requires the guided installer.")
+    if config.repair_slot_b:
+        work = (config.work or Path.home() / "ipocos-work").resolve()
+        with installer_lock(work):
+            repair_slot_b(work)
+        return
     if config.prepare:
         work = (config.work or Path.home() / "ipocos-work").resolve()
         ipsw_build.build_firmware(config.prepare, work / "firmware")
@@ -862,20 +971,14 @@ def main():
         config.work = input_path(entered) if entered else Path.home() / "ipocos-work"
     work = (config.work or ask_path("Drop or enter the path to a working directory on this computer.")).resolve()
     if config.guided:
-        import fcntl
-        work.mkdir(parents=True, exist_ok=True)
-        with (work / ".installer.lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as error:
-                raise ValueError("An installer is already using this work folder.") from error
+        with installer_lock(work):
             if not (work / "firmware" / "selector.img").is_file():
                 value = input("Press Enter to download iOS 16.7.16 from Apple, or drag in the IPSW you already have.\n> ").strip()
                 ipsw = input_path(value).resolve() if value else None
                 ipsw_build.build_firmware(ipsw, work / "firmware")
             print("iOS files are ready. Connect the POCO in OrangeFox when you want to install.")
             if input("Press Enter to finish here, or type INSTALL to continue on the phone.\n> ").strip() == "INSTALL":
-                guided_install(work)
+                guided_install(work, unsigned_slot_b=config.unsigned_slot_b)
         return
     work.mkdir(parents=True, exist_ok=True)
     device = None
