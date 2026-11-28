@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent
 SELECTOR = ROOT / "selector"
 BLOCK = 4096
 BOOT_BYTES = 64 << 20
+VBMETA_BYTES = 64 << 10
 CHUNK = 4 << 20
 GPT_ORDER = ("backup-table", "backup-header", "primary-table", "primary-header")
 
@@ -171,7 +172,7 @@ class Recovery:
         return self.run("shell", "-T", command, timeout=timeout).decode().strip()
 
     def node(self, name):
-        require(name in ("userdata", "hakios16", "boot_b"), "Unknown partition.")
+        require(name in ("userdata", "hakios16", "boot_b", "vbmeta_b"), "Unknown partition.")
         target = self.shell(f"readlink -f /dev/block/by-name/{name}")
         require(re.fullmatch(r"/dev/block/sd[a-z]+[0-9]+", target), f"Invalid block device for {name}.")
         require(self.shell(f"test -b {target} && echo yes") == "yes", f"Missing partition {name}.")
@@ -496,6 +497,61 @@ def prepared(work):
     return layout, inputs, rows
 
 
+def vbmeta_auxiliary(data):
+    require(len(data) >= 256 and data[:4] == b"AVB0", "Invalid vbmeta header.")
+    auth_size, aux_size = struct.unpack_from(">QQ", data, 12)
+    start = 256 + auth_size
+    require(start + aux_size <= len(data), "Truncated vbmeta data.")
+    return data[start:start + aux_size]
+
+
+def chained_boot_key(data):
+    auxiliary = vbmeta_auxiliary(data)
+    flags, = struct.unpack_from(">I", data, 120)
+    if flags & 2:  # AVB_VBMETA_IMAGE_FLAGS_VERIFICATION_DISABLED
+        return None
+    at, length = struct.unpack_from(">QQ", data, 96)
+    end = at + length
+    require(end <= len(auxiliary), "Invalid vbmeta descriptor bounds.")
+    expected = None
+    while at < end:
+        require(end - at >= 16, "Invalid vbmeta descriptor header.")
+        tag, length = struct.unpack_from(">QQ", auxiliary, at)
+        following = at + 16 + length
+        require(following <= end and length % 8 == 0, "Invalid vbmeta descriptor length.")
+        if tag == 4:  # AVB_DESCRIPTOR_TAG_CHAIN_PARTITION
+            require(length >= 76, "Invalid chained vbmeta descriptor.")
+            name_size, key_size = struct.unpack_from(">II", auxiliary, at + 20)
+            name_start = at + 92
+            key_start = name_start + name_size
+            key_end = key_start + key_size
+            require(key_size and key_end <= following, "Invalid chained vbmeta key.")
+            if auxiliary[name_start:key_start] == b"boot":
+                require(expected is None, "Duplicate boot chain in vbmeta_b.")
+                expected = auxiliary[key_start:key_end]
+        at = following
+    return expected
+
+
+def slot_b_boot_key(device):
+    node = device.node("vbmeta_b")
+    return chained_boot_key(device.read(node, 0, VBMETA_BYTES))
+
+
+def boot_avb_key(path):
+    # Caller has already checked that this image's footer is within boot_b.
+    with path.open("rb") as stream:
+        stream.seek(-64, os.SEEK_END)
+        offset, size = struct.unpack_from(">QQ", stream.read(64), 20)
+        require(size <= VBMETA_BYTES, "The boot AVB metadata exceeds 64 KiB.")
+        stream.seek(offset)
+        metadata = stream.read(size)
+    auxiliary = vbmeta_auxiliary(metadata)
+    start, size = struct.unpack_from(">QQ", metadata, 64)
+    require(size and start + size <= len(auxiliary), "Invalid boot AVB key.")
+    return auxiliary[start:start + size]
+
+
 def select_boot(work, device=None):
     inputs = read_json(work / "inputs.json")
     candidate = Path(inputs["candidate"])
@@ -505,8 +561,14 @@ def select_boot(work, device=None):
     has_footer = inputs.get("stock_has_avb_footer", inputs.get("avb_required", False))
     accepts_unsigned = inputs.get("accepts_unsigned", False)
     unlocked = accepts_unsigned and device is not None and unlocked_bootloader(device)
+    expected_key = slot_b_boot_key(device) if device is not None else None
     if previous:
         final = Path(previous["path"])
+    elif expected_key is not None:
+        print("Slot B has an active AVB chain and requires a trusted AVB signature for boot_b.")
+        choice = input("Type SIGN if you have a compatible signed image, or press Enter to stop.\n> ").strip().upper()
+        require(choice == "SIGN", "Installation stopped before changing partitions. Keep using your working slot.")
+        final = ask_path("Drop the boot_b signed with the key trusted by slot B.")
     elif has_footer or unlocked:
         choice = "SIGN"
         if unlocked:
@@ -524,6 +586,11 @@ def select_boot(work, device=None):
     final_header, final_kernel, signed = boot_content(final)
     require(final_header == candidate_header and final_kernel == candidate_kernel,
             "The final boot_b differs from the generated selector.")
+    require(expected_key is None or signed,
+            "Slot B requires a trusted AVB signature. This selector has no AVB signature.")
+    if expected_key is not None:
+        require(boot_avb_key(final) == expected_key,
+                "This selector's AVB key does not match the key expected by slot B.")
     require(signed or not boot_needs_signature(has_footer, unlocked=unlocked,
                                                accepts_unsigned=accepts_unsigned),
             "Supply a boot image signed by your ROM's trusted AVB chain.")

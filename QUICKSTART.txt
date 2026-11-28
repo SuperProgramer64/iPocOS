@@ -46,12 +46,11 @@ If OrangeFox says userdata is in use, restart OrangeFox, cancel Data
 decryption, leave Data and Metadata unmounted, and keep MTP off.
 Then reopen the installer with the same work folder.
 
-AVB means Android Verified Boot. A footer on the original boot image
-alone does not tell you what the ROM will accept. If your ROM boots
-custom unsigned images on an unlocked device, choose Enter at the AVB
-prompt. If your ROM requires a signature, choose SIGN and supply the
-candidate signed by your ROM's trusted key. The installer does not
-change the bootloader's verification settings.
+AVB means Android Verified Boot. The installer checks the actual slot B
+boot chain before repartitioning. If it requires a trusted signature,
+continue only with a selector signed for that chain. Stock HyperOS with
+active AVB will stop here if you only have the unsigned candidate.
+Keep using your working slot. The installer preserves verification settings.
 
 The installer prepares a new build of the port. A complete install
 and first boot of these rebuilt images still need an on-device test.

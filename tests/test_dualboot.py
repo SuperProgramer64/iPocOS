@@ -124,6 +124,39 @@ with open(args["of"], "r+b") as dst:
         with self.assertRaises(ValueError):
             ipocos.validate_ranges(dict(stage, data_marker_offset_bytes=12288), 20480)
 
+    def test_enabled_vbmeta_requires_the_key_of_the_chained_boot_partition(self):
+        key = bytes(range(1, 17))
+        def chain(name):
+            payload = struct.pack(">III", 3, len(name), len(key)) + bytes(64) + name + key
+            payload += bytes(-len(payload) % 8)
+            return struct.pack(">QQ", 4, len(payload)) + payload
+        descriptors = chain(b"vbmeta_system") + chain(b"boot")
+        header = bytearray(256)
+        header[:4] = b"AVB0"
+        struct.pack_into(">QQ", header, 12, 64, len(descriptors))
+        struct.pack_into(">QQ", header, 96, 0, len(descriptors))
+        blob = bytes(header) + bytes(64) + descriptors
+        self.assertEqual(ipocos.chained_boot_key(blob), key)
+        with self.assertRaisesRegex(ValueError, "vbmeta"):
+            ipocos.chained_boot_key(blob[:-1])
+        struct.pack_into(">I", header, 120, 2)
+        self.assertIsNone(ipocos.chained_boot_key(bytes(header) + blob[256:]))
+
+    def test_unsigned_candidate_cannot_be_reused_for_an_active_boot_chain(self):
+        device = Mock(spec=ipocos.Recovery)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            final = work / "selector.img"
+            ipocos.save_json(work / "inputs.json", {"candidate": str(final), "candidate_sha": "saved",
+                                                   "accepts_unsigned": True})
+            ipocos.save_json(work / "boot-b-final.json", {"path": str(final), "sha256": "saved"})
+            with (patch.object(ipocos, "measure", return_value=("saved", ipocos.BOOT_BYTES)),
+                  patch.object(ipocos, "boot_content", return_value=(b"header", b"kernel", False)),
+                  patch.object(ipocos, "unlocked_bootloader", return_value=True),
+                  patch.object(ipocos, "slot_b_boot_key", return_value=b"trusted key")):
+                with self.assertRaisesRegex(ValueError, "trusted AVB signature"):
+                    ipocos.select_boot(work, device)
+
     def test_avb_footer_does_not_decide_if_unlocked_device_requires_signing(self):
         self.assertTrue(ipocos.boot_needs_signature(True, unlocked=False, accepts_unsigned=True))
         self.assertTrue(ipocos.boot_needs_signature(True, unlocked=True, accepts_unsigned=False))
