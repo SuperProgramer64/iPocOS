@@ -42,6 +42,10 @@ cd iPocOS
 If a download is interrupted, reopen the installer with the same work
 folder to resume. The same folder also holds your backups and build.
 
+If OrangeFox says userdata is in use, restart OrangeFox, cancel Data
+decryption, leave Data and Metadata unmounted, and keep MTP off.
+Then reopen the installer with the same work folder.
+
 AVB means Android Verified Boot. A footer on the original boot image
 alone does not tell you what the ROM will accept. If your ROM boots
 custom unsigned images on an unlocked device, choose Enter at the AVB

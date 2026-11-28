@@ -55,6 +55,21 @@ Check that the product is `duchamp` and the active slot is `b`. If B fails to bo
 
 Option **7** restores the original GPT copies if option **3** finished and Android formatting has yet to begin. After formatting, data recovery requires your Android backup. Option **8** inspects an Android ROM ZIP offline for updates that could replace boot files, tables or volumes.
 
+## OrangeFox reports userdata is in use
+
+The installer checks OrangeFox mounts and block devices before rewriting the GPT or formatting Android. The error lists any mounts and mappings it finds. A mapping such as `dm-6 (userdata)` can remain even after OrangeFox unmounts Data. The bootloader check is separate.
+
+1. Reboot into OrangeFox again and cancel its Data decryption prompt if it appears.
+2. In Mount, leave Data and Metadata unchecked and disable MTP.
+3. Run the installer again with the same work folder. If the mapping persists, save the exact installer message and stop there.
+
+For a reboot loop after a completed install, note whether the selector appeared and which entry you used. If you can still enter OrangeFox, collect the previous boot logs when present.
+
+```sh
+adb shell 'ls -l /sys/fs/pstore'
+adb pull /sys/fs/pstore ./ipocos-pstore
+```
+
 ## iOS 18.6.2
 
 Option **9** packages an experimental iOS 18 boot image on the computer. Use the published `ipocos-ios18-loader.img` or compile the loader locally. Bring a compatible Duchamp XNU, the boot APFS volumes, the Recovery kernel and the XTBL maps for your device. The iOS 18 trial used separately mapped files in Android storage. See the [iOS 18 guide](../ios18/README.md) for those inputs. Running iOS 18 alongside the 50/50 iOS 16 install remains unverified.

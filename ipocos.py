@@ -156,6 +156,10 @@ def boot_content(path):
     return header, contents, signed
 
 
+class BusyPartition(ValueError):
+    pass
+
+
 class Recovery:
     def __init__(self, serial):
         self.adb = [os.environ.get("ADB", "adb"), "-s", serial]
@@ -207,18 +211,56 @@ class Recovery:
         return result
 
     def unmount_data(self):
-        self.shell("sync; twrp unmount /data; twrp unmount /metadata; true")
-        self.check_unmounted(self.userdata, data=True)
+        self.shell("sync")
+        for mountpoint in ("/data", "/metadata"):
+            try:
+                self.shell(f"twrp unmount {mountpoint}")
+            except subprocess.CalledProcessError:
+                # Recovery may report a failure when a mountpoint is already unmounted.
+                # The block devices and the current mount table decide whether we can proceed.
+                pass
+        for attempt in range(6):
+            try:
+                self.check_unmounted(self.userdata, data=True)
+            except BusyPartition:
+                if attempt == 5:
+                    raise
+                time.sleep(1)
+            else:
+                return
 
     def check_unmounted(self, node, data=False):
         label = Path(node).name
-        device = self.shell(f"cat /sys/class/block/{label}/dev")
-        mounts = self.shell("cat /proc/self/mountinfo").splitlines()
-        mountpoints = {"/data", "/sdcard", "/metadata"} if data else set()
-        require(not any(row.split()[2] == device or row.split()[4] in mountpoints
-                        for row in mounts), f"Mounted filesystems found on {label}.")
-        require(not self.shell(f"ls -A /sys/class/block/{label}/holders"),
-                f"{label} has active block device users.")
+        path = f"/sys/class/block/{label}"
+        device = self.shell(f"cat {path}/dev")
+        require(re.fullmatch(r"[0-9]+:[0-9]+", device), f"Could not identify {label} in Recovery.")
+        holders = self.shell(f"ls -A {path}/holders").split()
+        details = []
+        for holder in holders:
+            detail = holder
+            if re.fullmatch(r"dm-[0-9]+", holder):
+                try:
+                    name = self.shell(f"cat /sys/class/block/{holder}/dm/name")
+                except subprocess.CalledProcessError:
+                    name = ""
+                if name:
+                    detail += f" ({name})"
+            details.append(detail)
+        mount_roots = ("/data", "/sdcard", "/metadata") if data else ()
+        active = []
+        for line in self.shell("cat /proc/self/mountinfo").splitlines():
+            _, _, source, _, mountpoint, *_ = line.split()
+            if source == device or any(mountpoint == root or mountpoint.startswith(root + "/")
+                                       for root in mount_roots):
+                active.append(mountpoint)
+        if active or details:
+            status = ["mounts: " + ", ".join(active)] if active else []
+            if details:
+                status.append("block devices: " + ", ".join(details))
+            partition = f"userdata ({label})" if data else label
+            retry = (" Restart into OrangeFox, cancel the Data password prompt, leave Data and Metadata unmounted, "
+                     "and keep MTP off. Then reopen the installer with the same work folder.") if data else ""
+            raise BusyPartition(f"Recovery still has {partition} in use. {'; '.join(status)}.{retry}")
 
     def range_sha(self, node, offset, size):
         require(offset % BLOCK == size % BLOCK == 0, "Unaligned verification range.")
@@ -401,15 +443,25 @@ def boot_needs_signature(has_footer, *, unlocked, accepts_unsigned):
 
 def guided_install(work):
     device = connected_recovery()
-    require(unlocked_bootloader(device), "OrangeFox must report an unlocked bootloader.")
+    require(unlocked_bootloader(device),
+            "OrangeFox did not confirm the bootloader is unlocked. Check the state in Fastboot before proceeding.")
     if not (work / "inputs.json").is_file():
         prepare_guided_selector(device, work)
     select_boot(work, device)
     check_recovery_format(device)
+    original_gpt = device.snapshot() == gpt_files(work / "gpt-original")
+    needs_format = not (work / "android-formateado").is_file()
+    if original_gpt and (work / "formato-iniciado").exists():
+        raise ValueError("The phone has the original GPT after formatting began. Check the saved partition tables.")
+    if not original_gpt:
+        target_nodes(device, work, load_layout(work))
+    if original_gpt or needs_format:
+        print("Checking that OrangeFox has released userdata before changing the disk.", flush=True)
+        device.unmount_data()
     print(f"Keep an external copy of {work / 'gpt-original'} and {work / 'boot_b-original.img'}.")
     print("The clean install repartitions the phone and erases Android user data.")
     confirm("INSTALL AND ERASE ANDROID")
-    if not (work / "formato-iniciado").exists() and device.snapshot() == gpt_files(work / "gpt-original"):
+    if original_gpt:
         change_gpt(device, work, confirmed=True)
         wait_for_recovery_layout(device, work)
     if not (work / "android-formateado").is_file():

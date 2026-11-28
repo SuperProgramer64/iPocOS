@@ -9,7 +9,7 @@ import importlib.util
 import struct
 import tempfile
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 path = Path(__file__).resolve().parents[1] / "ipocos.py"
 spec = importlib.util.spec_from_file_location("ipocos", path)
@@ -57,6 +57,44 @@ with open(args["of"], "r+b") as dst:
             self.assertEqual(target.read_bytes(), before + data + after)
             broken = subprocess.run(["bash", "-c", command], input=wire[:-8], capture_output=True, env=env)
             self.assertNotEqual(broken.returncode, 0)
+
+    def test_userdata_reports_the_remaining_mapping_even_with_no_mounts(self):
+        device = ipocos.Recovery("test")
+        device.userdata = "/dev/block/sdc89"
+        commands = {
+            "cat /sys/class/block/sdc89/dev": "8:121",
+            "cat /proc/self/mountinfo": "",
+            "ls -A /sys/class/block/sdc89/holders": "dm-6",
+            "cat /sys/class/block/dm-6/dm/name": "userdata",
+        }
+        with patch.object(device, "shell", side_effect=commands.__getitem__):
+            with self.assertRaisesRegex(ValueError, r"userdata.*dm-6.*userdata"):
+                device.check_unmounted(device.userdata, data=True)
+
+    def test_gpt_write_stops_if_recovery_still_uses_userdata(self):
+        device = Mock(spec=ipocos.Recovery)
+        device.node.return_value = "/dev/block/sdc20"
+        device.shell.side_effect = ["twrp", str(ipocos.BOOT_BYTES)]
+        device.range_sha.return_value = "original"
+        device.unmount_data.side_effect = ipocos.BusyPartition("userdata (sdc89): dm-6")
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch.object(ipocos, "prepared", return_value=({}, {"stock_b_sha": "original"}, [])),
+              patch.object(ipocos, "check_plan"),
+              patch.object(ipocos, "select_boot")):
+            with self.assertRaisesRegex(ipocos.BusyPartition, "dm-6"):
+                ipocos.change_gpt(device, Path(tmp), confirmed=True)
+        device.write.assert_not_called()
+        device.run.assert_not_called()
+
+    def test_userdata_waits_for_recovery_to_release_a_mapping(self):
+        device = ipocos.Recovery("test")
+        device.userdata = "/dev/block/sdc89"
+        with (patch.object(device, "shell") as shell,
+              patch.object(device, "check_unmounted", side_effect=[ipocos.BusyPartition("dm-6"), None]) as check,
+              patch.object(ipocos.time, "sleep")):
+            device.unmount_data()
+        self.assertEqual(check.call_count, 2)
+        self.assertTrue(all("dmsetup" not in args[0] for args, _ in shell.call_args_list))
 
     def test_recovery_reconnect_waits_for_new_partition_boundaries(self):
         device = object()
