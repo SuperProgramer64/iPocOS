@@ -31813,10 +31813,9 @@ index 0000000000000000000000000000000000000000..f0f3a72665f8b846c4e9b34159011191
 +}
 diff --git a/bsd/dev/hakios.mtktouch.c b/bsd/dev/hakios.mtktouch.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..e7f370e9891dde604e29c4df7ca32b72335c9f85
 --- /dev/null
 +++ b/bsd/dev/hakios.mtktouch.c
-@@ -0,0 +1,636 @@
+@@ -0,0 +1,893 @@
 +/*
 + * The touch screen of the POCO X6 Pro (duchamp, MT6897): a FocalTech FT3683G on SPI2, polled. Only with boot-arg
 + * touchscreen=5. Measured against Android's device tree (/soc/spi2@11012000/xiaomi_touch@0) and the vendor's modules.
@@ -31831,6 +31830,14 @@ index 0000000000000000000000000000000000000000..e7f370e9891dde604e29c4df7ca32b72
 + * driver sends the chip only reads. (Entering the boot ROM and writing its RAM, tried first, stops the application until
 + * the next reset, and the chip then answers 0xef.)
 + *
++ * This unit's panel is not always the FocalTech: some boards have a Goodix Berlin-D (GT9916R) on the same
++ * SPI2 pins, supplies and reset. After the reset the driver asks for the FocalTech ID first; if that is not
++ * 0x5672 it asks the Goodix for its firmware version at 0x10014 ("BERLIN"). The Goodix speaks a different
++ * frame: a read is 0xf1 and the address, four bytes big-endian, then three 0xff, and the answer begins eight
++ * bytes in; a write is 0xf0 and the address then the data. Its touch report is found in the chip's own
++ * description at 0x10070 (the same layout hakios.goodix.c reads on the POCO X5 Pro). Coordinates are the
++ * chip's, scaled onto the screen the same way the FocalTech's are.
++ *
 + * The bring-up is made in steps, each said in the log before it is made, touch_steps=N stops after the first N:
 + *   1  clock, pins, supplies
 + *   2  reset, and the application's ID
@@ -31844,6 +31851,7 @@ index 0000000000000000000000000000000000000000..e7f370e9891dde604e29c4df7ca32b72
 +#include <libkern/libkern.h>
 +#include <mach/mach_types.h>
 +#include <pexpert/pexpert.h>
++#include <stdarg.h>
 +#include <sys/errno.h>
 +#include <sys/hakios.input.h>
 +#include <sys/sysctl.h>
@@ -31918,11 +31926,14 @@ index 0000000000000000000000000000000000000000..e7f370e9891dde604e29c4df7ca32b72
 +static uint32_t fb_skip;
 +
 +static void
-+say(const char *format, uint32_t a, uint32_t b)
++say(const char *format, ...)
 +{
 +	char line[160];
++	va_list list;
 +
-+	snprintf(line, sizeof(line), format, a, b);
++	va_start(list, format);
++	vsnprintf(line, sizeof(line), format, list);
++	va_end(list);
 +	printf("%s", line);
 +	loader_log_line(line);
 +}
@@ -32027,6 +32038,141 @@ index 0000000000000000000000000000000000000000..e7f370e9891dde604e29c4df7ca32b72
 +}
 +
 +static uint8_t frame_tx[FT_FRAME_MAX], frame_rx[FT_FRAME_MAX];
++
++/* Goodix Berlin-D (GT9916R): frames are longer than the FocalTech's, so they have their own buffers. */
++#define GX_MAX_READ     1024u
++#define GX_MAX_TOUCHES  10u
++#define GX_FW_VERSION   0x10014u
++#define GX_IC_INFO      0x10070u
++#define GX_STATUS_TOUCH 0x80u
++
++static uint8_t gx_tx[8 + GX_MAX_READ], gx_rx[8 + GX_MAX_READ];
++static uint32_t gx_touch_address, gx_max_x = FT_MAX_X, gx_max_y = FT_MAX_Y;
++static bool chip_is_goodix;
++
++static bool
++gx_read(uint32_t address, uint8_t *data, uint32_t length)
++{
++	if (length > GX_MAX_READ) {
++		return false;
++	}
++	for (int attempt = 0; attempt < 3; attempt++) {
++		gx_tx[0] = 0xf1;
++		gx_tx[1] = (uint8_t)(address >> 24);
++		gx_tx[2] = (uint8_t)(address >> 16);
++		gx_tx[3] = (uint8_t)(address >> 8);
++		gx_tx[4] = (uint8_t)address;
++		gx_tx[5] = gx_tx[6] = gx_tx[7] = 0xff;
++		memset(gx_tx + 8, 0, length);
++		if (spi_transfer(gx_tx, gx_rx, 8 + length)) {
++			memcpy(data, gx_rx + 8, length);
++			delay(150);
++			return true;
++		}
++		delay(150);
++	}
++	return false;
++}
++
++static bool
++gx_write(uint32_t address, const uint8_t *data, uint32_t length)
++{
++	if (length > GX_MAX_READ) {
++		return false;
++	}
++	gx_tx[0] = 0xf0;
++	gx_tx[1] = (uint8_t)(address >> 24);
++	gx_tx[2] = (uint8_t)(address >> 16);
++	gx_tx[3] = (uint8_t)(address >> 8);
++	gx_tx[4] = (uint8_t)address;
++	memcpy(gx_tx + 5, data, length);
++	for (int attempt = 0; attempt < 3; attempt++) {
++		if (spi_transfer(gx_tx, gx_rx, 5 + length)) {
++			delay(150);
++			return true;
++		}
++		delay(150);
++	}
++	return false;
++}
++
++/* A block ends in the 16-bit sum of its bytes; all zeros or all ones is no answer. */
++static bool
++gx_checksum_ok(const uint8_t *data, uint32_t length)
++{
++	uint32_t sum = 0;
++	bool blank = true;
++
++	if (length < 2) {
++		return false;
++	}
++	for (uint32_t i = 0; i < length - 2; i++) {
++		sum += data[i];
++		blank &= data[i] == 0 || data[i] == 0xff;
++	}
++	return !blank && (uint16_t)sum == (uint16_t)(data[length - 2] | data[length - 1] << 8);
++}
++
++static uint16_t
++gx_le16(const uint8_t *p)
++{
++	return (uint16_t)(p[0] | p[1] << 8);
++}
++
++static uint32_t
++gx_le32(const uint8_t *p)
++{
++	return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
++}
++
++/* Is a Goodix Berlin-D there and running its own firmware? Finds where it keeps the touch report. */
++static bool
++gx_probe(void)
++{
++	static uint8_t info[GX_MAX_READ];
++	uint8_t version[28];
++	uint32_t length, offset;
++
++	if (!gx_read(GX_FW_VERSION, version, sizeof(version)) || !gx_checksum_ok(version, sizeof(version))) {
++		say("mtktouch: no Goodix either: %#x\n",
++		    version[0] | (uint32_t)version[1] << 8 | (uint32_t)version[2] << 16 | (uint32_t)version[3] << 24, 0);
++		return false;
++	}
++	say("mtktouch: Goodix firmware %02x.%02x\n", version[18], version[19]);
++
++	if (!gx_read(GX_IC_INFO, info, 2)) {
++		return false;
++	}
++	length = gx_le16(info);
++	if (length < 40 || length >= GX_MAX_READ || !gx_read(GX_IC_INFO, info, length) ||
++	    !gx_checksum_ok(info, length)) {
++		say("mtktouch: Goodix chip description bad (length %u, %u)\n", length, 0);
++		return false;
++	}
++	/* the length, the version (16 bytes), the features (10), four counts, then five lists of 16-bit numbers */
++	offset = 2 + 16 + 10 + 4;
++	for (int i = 0; i < 5; i++) {
++		if (offset >= length) {
++			return false;
++		}
++		offset += 1 + 2u * info[offset];
++	}
++	if (offset + 48 + 2 > length) {
++		say("mtktouch: Goodix description too short (%u, lists end at %u)\n", length, offset);
++		return false;
++	}
++	gx_touch_address = gx_le32(info + offset + 44);
++	if (offset + 122 + 20 + 2 <= length) {
++		uint16_t x = gx_le16(info + offset + 122 + 16), y = gx_le16(info + offset + 122 + 18);
++
++		if (x && y) {
++			gx_max_x = x;
++			gx_max_y = y;
++		}
++	}
++	say("mtktouch: Goodix report at %#x, range %u x %u\n", gx_touch_address, gx_max_x, gx_max_y);
++	return gx_touch_address != 0;
++}
 +
 +static bool
 +ft_read(uint8_t address, uint8_t *data, uint32_t length)
@@ -32250,6 +32396,78 @@ index 0000000000000000000000000000000000000000..e7f370e9891dde604e29c4df7ca32b72
 +}
 +
 +static void
++report(const uint8_t *data);
++
++/*
++ * The Goodix's report: eight bytes of header (byte 0 bit 7 set while fingers are down, byte 2 the count), then eight bytes a
++ * finger (id in the top half of the first, x and y as little-endian from the third), each part ending in the sum of its bytes.
++ * The header is cleared once it has been read, which is what makes the chip give the next one.
++ */
++static void
++gx_report(const uint8_t *report, uint32_t count)
++{
++	/* (28 Nov) the count is the caller's (the header's byte 2): reading byte 10, a finger's own
++	 * data, decoded every report as zero fingers. The fingers start at report[0] here. */
++	if (count > GX_MAX_TOUCHES || (count && !gx_checksum_ok(report, count * 8 + 2))) {
++		return;
++	}
++	for (uint32_t i = 0; i < GX_MAX_TOUCHES; i++) {
++		contacts[i].seen = false;
++	}
++	for (uint32_t i = 0; i < count; i++) {
++		const uint8_t *t = report + 8 * i;
++		uint32_t id = t[0] >> 4, kind = t[0] & 0xf;
++		uint32_t raw_x = gx_le16(t + 2), raw_y = gx_le16(t + 4), x, y;
++
++		if (id >= GX_MAX_TOUCHES || kind == 1 || kind == 3) {
++			continue;                       /* 1 and 3: a stylus */
++		}
++		x = ft_screen_x(raw_x, gx_max_x);
++		y = ft_screen_y(raw_y, gx_max_y, PANEL_ROWS, fb_skip);
++		contacts[id].seen = true;
++		contacts[id].misses = 0;
++		contacts[id].raw_x = raw_x;
++		contacts[id].raw_y = raw_y;
++		if (!contacts[id].down) {
++			contacts[id].down = true;
++			contacts[id].first_x = x;
++			contacts[id].first_y = y;
++			contacts[id].moves = 0;
++			contacts[id].udfps_claimed =
++			    (__atomic_load_n(&udfps_touch_mode, __ATOMIC_RELAXED) == 2) &&
++			    udfps_point_in_zone(raw_x, raw_y);
++			if (!contacts[id].udfps_claimed) {
++				hakios_touch_post(HAKIOS_TOUCH_DOWN, id, x, y);
++			}
++		} else if (contacts[id].x != x || contacts[id].y != y) {
++			contacts[id].moves++;
++			if (!contacts[id].udfps_claimed) {
++				hakios_touch_post(HAKIOS_TOUCH_MOVE, id, x, y);
++			}
++		}
++		contacts[id].x = x;
++		contacts[id].y = y;
++	}
++	for (uint32_t i = 0; i < GX_MAX_TOUCHES; i++) {
++		if (contacts[i].down && !contacts[i].seen) {
++			bool was_claimed = contacts[i].udfps_claimed;
++
++			contacts[i].down = false;
++			contacts[i].udfps_claimed = false;
++			if (!was_claimed) {
++				hakios_touch_post(HAKIOS_TOUCH_UP, i, contacts[i].x, contacts[i].y);
++			}
++			if (touches_said++ < 200) {
++				say("mtktouch: stroke from %u, %u", contacts[i].first_x, contacts[i].first_y);
++				say(" to %u, %u", contacts[i].x, contacts[i].y);
++				say(", %u moves, last raw y %u\n", contacts[i].moves, contacts[i].raw_y);
++			}
++		}
++	}
++	udfps_update_zone();
++}
++
++static void
 +report(const uint8_t *data)
 +{
 +	uint32_t slots = 0, why = 0, ids = 0;
@@ -32371,7 +32589,12 @@ index 0000000000000000000000000000000000000000..e7f370e9891dde604e29c4df7ca32b72
 +	(void)ft_read(0xa6, &version, 1);
 +	say("mtktouch: the chip says %#x, firmware %#x\n", (uint32_t)high << 8 | low, version);
 +	if (!ok) {
-+		say("mtktouch: not the chip this was measured on: left alone (%u SPI errors, %u)\n", spi_errors, 0);
++		say("mtktouch: not a FocalTech (%u SPI errors); asking for a Goodix Berlin-D\n", spi_errors, 0);
++		ok = gx_probe();
++		chip_is_goodix = ok;
++	}
++	if (!ok) {
++		say("mtktouch: neither chip answered: left alone (%u SPI errors, %u)\n", spi_errors, 0);
 +		goto end;
 +	}
 +	if (steps < 3) {
@@ -32383,6 +32606,39 @@ index 0000000000000000000000000000000000000000..e7f370e9891dde604e29c4df7ca32b72
 +	say("mtktouch: step 3, watching; interrupt pin now %u, screen starts at row %u\n", pin_level(PIN_IRQ), fb_skip);
 +	for (;;) {
 +		irq_low += !pin_level(PIN_IRQ);
++		if (chip_is_goodix) {
++			static uint8_t gx_report_buf[8 + 8 * GX_MAX_TOUCHES + 2];
++			const uint32_t first = 8 + 8 * 2 + 2;   /* the header and two fingers: all there is, most of the time */
++			const uint8_t zero = 0;
++			uint32_t count;
++
++			if (!gx_read(gx_touch_address, gx_report_buf, first) || gx_report_buf[0] == 0) {
++				goto gx_wait;
++			}
++			reports++;
++			count = gx_report_buf[2] & 0xf;
++			if ((gx_report_buf[0] & GX_STATUS_TOUCH) && count > 2 && count <= GX_MAX_TOUCHES &&
++			    !gx_read(gx_touch_address + 8, gx_report_buf + 8, 8 * count + 2)) {
++				goto gx_wait;
++			}
++			gx_write(gx_touch_address, &zero, 1);   /* the chip's next report waits on this */
++			if (gx_checksum_ok(gx_report_buf, 8) && (gx_report_buf[0] & GX_STATUS_TOUCH)) {
++				gx_report(gx_report_buf + 8, count);
++			} else if (++bad < 8) {
++				say("mtktouch: Goodix report %#x, %u\n", gx_report_buf[0], gx_report_buf[2]);
++			}
++		gx_wait:
++			active = false;
++			for (uint32_t i = 0; i < GX_MAX_TOUCHES; i++) {
++				active |= contacts[i].down;
++			}
++			if (++turn % (125 * 30) == 0) {
++				say("mtktouch: %u reports, %u bad", reports, bad);
++				say(", irq pin seen low %u times, %u fingers said\n", irq_low, touches_said);
++			}
++			IOSleep(active ? 4 : (&hakios_display_is_dark && hakios_display_is_dark()) ? 50 : 8);
++			continue;
++		}
 +		if (ft_read(0x01, data, sizeof(data))) {
 +			reports++;
 +			if (touch_dump && memcmp(data, last_dump, sizeof(data)) != 0 && shown < 500) {
