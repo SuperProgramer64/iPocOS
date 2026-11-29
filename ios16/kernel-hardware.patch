@@ -51191,7 +51191,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..ce70a4c0a8c64363bc3222ca94786a52acb2014a
 --- /dev/null
 +++ b/iokit/Kernel/MiniIOMobileFramebuffer.cpp
-@@ -0,0 +1,3636 @@
+@@ -0,0 +1,3642 @@
 +/*
 + * MiniIOMobileFramebuffer: a stand-in for Apple's display driver family, as seen by
 + * IOMobileFramebuffer.framework (and through it by CoreAnimation's window server).
@@ -54314,6 +54314,12 @@ index 0000000000000000000000000000000000000000..ce70a4c0a8c64363bc3222ca94786a52
 +	IOLockLock(fLock);
 +	old = fPorts[type];
 +	fPorts[type] = port;
++	if (type == kFBNotifyVSync && port != MACH_PORT_NULL && fCallbacks[kFBNotifyVSync] != 0 && !fVSyncRunning && !fClosed) {
++		/* the port can arrive after the callback (selector 72): both are needed before the
++		 * first beat, and vsync() that finds one missing would stop itself for good */
++		fVSyncRunning = true;
++		armVSync();
++	}
 +	IOLockUnlock(fLock);
 +	if (old != NULL) {
 +		releaseNotificationPort(old);
